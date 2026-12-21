@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4efe4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="雅部屋帖">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>雅部屋帖</title>
+<style>
+:root{
+  --washi:#f4efe4; --paper:#fbf8f1; --ink:#2b2622; --sumi:#6b625a; --line:#ddd3c2;
+  --murasaki:#5e4a7d; --murasaki-l:#ece6f3; --ai:#2f4a66; --shu:#b5483a; --matcha:#5d7a4a; --kin:#b08a3e;
+  --mincho:"Hiragino Mincho ProN","Yu Mincho","YuMincho","Noto Serif JP",serif;
+  --gothic:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","Noto Sans JP",sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--washi);color:var(--ink);font-family:var(--gothic);font-size:16px;line-height:1.55}
+button{font:inherit;color:inherit;cursor:pointer}
+.app{max-width:480px;margin:0 auto;min-height:100vh;padding:0 16px calc(84px + env(safe-area-inset-bottom))}
+header{padding:calc(14px + env(safe-area-inset-top)) 0 8px;display:flex;align-items:baseline;justify-content:space-between}
+header h1{font-family:var(--mincho);font-size:22px;letter-spacing:.2em;margin:0;font-weight:600}
+header .date{font-family:var(--mincho);color:var(--sumi);font-size:14px}
+h2{font-family:var(--mincho);font-weight:600;font-size:17px;margin:18px 0 10px;letter-spacing:.05em}
+
+/* 週の帯 */
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:6px 0 4px}
+.day{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:6px 0 5px;text-align:center;min-height:68px;display:flex;flex-direction:column;align-items:center;gap:1px}
+.day .dw{font-size:11px;color:var(--sumi)}
+.day .dn{font-family:var(--mincho);font-size:17px;font-weight:600;line-height:1.2}
+.day .mk{font-size:10px;color:var(--sumi);min-height:14px;letter-spacing:-.05em}
+.day.off .dw,.day.off .dn{color:var(--shu)}
+.day.today{border-color:var(--murasaki);box-shadow:inset 0 0 0 1px var(--murasaki)}
+.day.sel{background:var(--murasaki);border-color:var(--murasaki)}
+.day.sel .dw,.day.sel .dn,.day.sel .mk{color:#fff}
+.day.past .mk{color:var(--matcha)}
+.backbar{display:flex;justify-content:space-between;align-items:center;margin:10px 0 0;font-size:13px;color:var(--sumi)}
+.chip-btn{border:1px solid var(--murasaki);color:var(--murasaki);background:transparent;border-radius:999px;padding:4px 12px;font-size:13px}
+
+/* タスク */
+.dayhead{font-family:var(--mincho);font-size:15px;margin:16px 0 8px;display:flex;align-items:center;gap:8px}
+.tag{font-family:var(--gothic);font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid currentColor}
+.tag.fc{color:var(--ai)} .tag.ro{color:var(--sumi)}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:10px;position:relative}
+.card .kind{font-size:12px;color:var(--sumi);display:flex;align-items:center;gap:6px}
+.card .name{font-family:var(--mincho);font-size:20px;font-weight:600;margin:4px 0 2px;line-height:1.4}
+.card .sub{font-size:13px;color:var(--sumi)}
+.card.ship{border-color:var(--shu);box-shadow:inset 4px 0 0 var(--shu)}
+.card.rest{text-align:center;padding:22px 16px}
+.card.rest .name{font-size:24px;letter-spacing:.3em}
+.card.done{opacity:.75}
+.card.forecast{background:transparent;border-style:dashed}
+.badge{display:inline-block;font-size:11px;font-weight:600;width:20px;height:20px;line-height:20px;text-align:center;border-radius:5px;color:#fff;font-family:var(--gothic)}
+.badge.S{background:var(--matcha)} .badge.M{background:var(--ai)} .badge.L{background:var(--murasaki)}
+.actions{display:flex;gap:8px;margin-top:14px}
+.btn{flex:1;border:none;border-radius:10px;padding:12px 8px;font-size:15px;font-weight:600}
+.btn.pri{background:var(--murasaki);color:#fff}
+.btn.sec{background:transparent;border:1px solid var(--line);color:var(--sumi)}
+.result{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.result .st{font-family:var(--mincho);font-weight:600}
+.st.done{color:var(--matcha)} .st.skipped{color:var(--sumi)} .st.none{color:var(--sumi);font-weight:400}
+.undo{background:none;border:none;color:var(--ai);font-size:13px;text-decoration:underline;padding:4px}
+.empty{color:var(--sumi);font-size:14px;text-align:center;padding:20px 0}
+
+/* 床の間 */
+.tokonoma{margin-top:18px;border-top:1px solid var(--line);padding-top:12px;display:flex;align-items:center;gap:12px}
+.tokonoma .lbl{font-family:var(--mincho);font-size:13px;color:var(--sumi);white-space:nowrap}
+.tokonoma .fl{color:var(--murasaki);letter-spacing:2px;font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+.tokonoma .n{font-family:var(--mincho);font-size:13px;white-space:nowrap}
+
+/* 試験用 */
+details.test{margin-top:20px;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
+details.test summary{color:var(--sumi);font-size:13px}
+.test .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:10px 0}
+.test label{display:flex;align-items:center;gap:4px}
+.test input[type=date],.test select{font:inherit;font-size:14px;padding:4px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.test .note{font-size:12px;color:var(--sumi);margin:2px 0}
+.test .sbtn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;font-size:13px}
+.test .sbtn.red{border-color:var(--shu);color:var(--shu)}
+
+/* 一覧 */
+.meter{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.meter .nums{display:flex;justify-content:space-between;align-items:baseline;font-family:var(--mincho);font-size:13px;gap:8px}
+.meter .nums>span{white-space:nowrap}
+.meter .big{font-size:21px;font-weight:600;margin:0 1px}
+.meter .bar{height:8px;border-radius:4px;background:#e9e1d2;margin:10px 0 6px;overflow:hidden;position:relative}
+.meter .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--matcha);border-radius:4px}
+.meter.over .bar i{background:var(--shu)}
+.meter .msg{font-size:12px;color:var(--sumi)}
+.meter.over .msg{color:var(--shu)}
+.addbtn{width:100%;margin:12px 0 6px;border:1px dashed var(--murasaki);background:transparent;color:var(--murasaki);border-radius:12px;padding:12px;font-weight:600}
+.item{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.item.paused{opacity:.55}
+.item .top{display:flex;align-items:center;gap:8px}
+.item .nm{font-family:var(--mincho);font-weight:600;font-size:16px;flex:1;line-height:1.4}
+.item .due{font-size:13px;white-space:nowrap}
+.due.late{color:var(--shu)} .due.now{color:var(--murasaki);font-weight:600} .due.soon{color:var(--ink)} .due.far{color:var(--sumi)}
+.item .meta{font-size:12px;color:var(--sumi);margin:4px 0 0 28px}
+.item .ops{display:flex;gap:6px;margin:8px 0 0 28px;flex-wrap:wrap}
+.item .ops button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;font-size:13px}
+.item .ops .did{border-color:var(--matcha);color:var(--matcha)}
+.item .ops button:disabled{opacity:.5}
+
+/* モーダル */
+.modal{position:fixed;inset:0;background:rgba(43,38,34,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{background:var(--washi);width:100%;max-width:480px;border-radius:18px 18px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.sheet h3{font-family:var(--mincho);margin:0 0 12px;font-size:18px}
+.field{margin-bottom:14px}
+.field>label{display:block;font-size:13px;color:var(--sumi);margin-bottom:4px}
+.field input[type=text],.field input[type=number],.field input[type=date]{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:none;background:#fff;padding:10px 0;font-size:15px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--murasaki);color:#fff;font-weight:600}
+.seg-help{font-size:12px;color:var(--sumi);margin-top:4px}
+.inline{display:flex;align-items:center;gap:8px}
+.inline input{width:90px!important}
+.months{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:6px}
+.months button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 0;font-size:13px}
+.months button.on{background:var(--ai);color:#fff;border-color:var(--ai)}
+.preview{font-size:13px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px}
+.preview.over{border-color:var(--shu);color:var(--shu)}
+.err{color:var(--shu);font-size:13px;min-height:1em;margin-bottom:6px}
+.sheet .actions{margin-top:4px}
+.danger{color:var(--shu)!important;border-color:var(--shu)!important}
+
+/* ゴミ・手放し帖 */
+.banner{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--murasaki-l);border-radius:12px;padding:10px 12px;margin-top:12px;font-size:14px}
+.note2{font-size:12px;color:var(--sumi);margin:4px 0}
+.grow{display:flex;align-items:center;gap:10px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.grow.on{border-color:var(--ai)}
+.grow .gl{flex:1}.grow .gn{font-family:var(--mincho);font-weight:600;font-size:16px}.grow .gs{font-size:12px;color:var(--sumi)}
+.grow .gr{display:flex;align-items:center;gap:8px}
+.gst{font-size:12px;color:var(--sumi);white-space:nowrap}.gst.now{color:var(--murasaki);font-weight:600}
+.sw{position:relative;width:46px;height:28px;flex:none}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw i{position:absolute;inset:0;background:#d8cfbf;border-radius:14px;transition:.2s;cursor:pointer}
+.sw i::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw input:checked+i{background:var(--ai)}
+.sw input:checked+i::after{left:21px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.row2{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;font-size:14px}
+.row2 input[type=text]{flex:1;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
+.row2 input[type=date],.row2 select,.chform select,.chform input{font:inherit;font-size:14px;padding:6px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.chrow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
+.chrow.old{opacity:.5}
+.chform{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.chform label{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--sumi);gap:8px}
+.mini{border:1px solid var(--line);background:#fff;border-radius:8px;padding:3px 10px;font-size:12px;white-space:nowrap;flex:none}
+.btn.small{flex:none;padding:10px 16px}
+.warn{font-size:13px;color:var(--shu);background:#f8e9e5;border-radius:8px;padding:8px 10px;margin-top:6px}
+.badge.H{background:var(--kin)}
+.stg{font-size:12px;white-space:nowrap;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--sumi)}
+.stg.sold{color:#fff;background:var(--shu);border-color:var(--shu)}
+.stg.listed{color:var(--ai);border-color:var(--ai)}
+.stg.rating{color:var(--matcha);border-color:var(--matcha)}
+.mcard.sold{border-color:var(--shu)}
+.item .ops .sold{border-color:var(--shu);background:var(--shu);color:#fff;font-weight:600}
+.late{color:var(--shu)}
+details.closed{margin-top:14px;font-size:14px}
+details.closed summary{color:var(--sumi);font-size:13px;margin-bottom:6px}
+.choices{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.choice{border:1px solid var(--line);background:#fff;border-radius:10px;padding:12px;text-align:left;font-weight:600;font-family:var(--mincho);font-size:16px}
+.choice small{display:block;font-family:var(--gothic);font-weight:400;font-size:12px;color:var(--sumi)}
+
+/* 週の切替・設定 */
+.weeknav{display:flex;align-items:center;justify-content:space-between;margin:4px 0 2px}
+.weeknav .wl{text-align:center;font-family:var(--mincho);line-height:1.3}
+.weeknav .wl b{display:block;font-size:15px}.weeknav .wl span{font-size:12px;color:var(--sumi)}
+.arrow{width:44px;height:36px;border:1px solid var(--line);background:var(--paper);border-radius:10px;font-size:22px;line-height:1;color:var(--murasaki)}
+.arrow:disabled{opacity:.3}
+.sh{font-family:var(--mincho);font-weight:600;font-size:15px;margin:18px 0 8px}
+.stepper{display:flex;align-items:center;gap:12px;font-size:15px}
+.stepper button{width:40px;height:40px;border-radius:50%;border:1px solid var(--murasaki);background:#fff;color:var(--murasaki);font-size:20px}
+.stepper button:disabled{opacity:.3}
+.stepper b{font-family:var(--mincho);font-size:26px;min-width:24px;text-align:center}
+.btn.wide{display:block;width:100%;margin:8px 0;flex:none}
+.vnow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;background:var(--murasaki-l);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+
+details.howto{margin-top:8px;font-size:13px}
+details.howto summary{color:var(--ai);font-size:13px}
+details.howto ol{padding-left:20px;margin:8px 0}
+details.howto li{margin-bottom:6px}
+details.howto code{background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
+details.howto code.url{flex:1;min-width:0;overflow-wrap:anywhere;padding:4px 6px}
+.row2 input[type=time]{font:inherit;font-size:14px;padding:6px;border:1px solid var(--line);border-radius:6px;background:#fff}
+
+/* ナビ */
+nav{position:fixed;left:0;right:0;bottom:0;background:rgba(251,248,241,.96);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:10}
+nav .in{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
+nav button{border:none;background:none;padding:9px 0 8px;font-size:11px;color:var(--sumi);display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button .ic{font-family:var(--mincho);font-size:19px;line-height:1.1}
+nav button.on{color:var(--murasaki);font-weight:600}
+nav button.soon{opacity:.4}
+.toast{position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:.92}
+.testdate{background:var(--kin);color:#fff;font-size:12px;text-align:center;padding:3px;border-radius:0 0 8px 8px}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<nav><div class="in" id="nav"></div></nav>
+<div class="toast" id="toast"></div>
+<div id="modal-root"></div>
+
+<script>
+'use strict';
+/* ============ 日付 ============ */
+const pad = n => String(n).padStart(2, '0');
+const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return fmt(d); };
+const diff = (a, b) => Math.round((parse(a) - parse(b)) / 864e5); // a - b（日）
+const dow = s => parse(s).getDay();          // 0=日
+const monIdx = s => (dow(s) + 6) % 7;        // 0=月 … 6=日
+const weekStart = s => addDays(s, -monIdx(s));
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+const md = s => { const d = parse(s); return `${d.getMonth() + 1}/${d.getDate()}`; };
+const mdJ = s => { const d = parse(s); return `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`; };
+
+// 祝日（内閣府の公表をもとに。毎年更新）
+const HOLIDAYS = new Set([
+  '2026-01-01','2026-01-12','2026-02-11','2026-02-23','2026-03-20','2026-04-29','2026-05-03','2026-05-04','2026-05-05','2026-05-06',
+  '2026-07-20','2026-08-11','2026-09-21','2026-09-22','2026-09-23','2026-10-12','2026-11-03','2026-11-23',
+  '2027-01-01','2027-01-11','2027-02-11','2027-02-23','2027-03-21','2027-03-22','2027-04-29','2027-05-03','2027-05-04','2027-05-05',
+  '2027-07-19','2027-08-11','2027-09-20','2027-09-23','2027-10-11','2027-11-03','2027-11-23',
+  '2028-01-01','2028-01-10'
+]);
+const isOff = s => dow(s) === 0 || dow(s) === 6 || HOLIDAYS.has(s);
+
+// 試験用：日付の差し替え（試験用パネルから設定）
+const TEST_KEY = 'miyabi-heyacho-testdate';
+let TEST_TODAY = localStorage.getItem(TEST_KEY) || null;
+function setTestDate(v) { TEST_TODAY = v || null; if (v) localStorage.setItem(TEST_KEY, v); else localStorage.removeItem(TEST_KEY); selDay = null; render(); window.scrollTo(0, 0); }
+const today = () => TEST_TODAY || fmt(new Date());
+
+/* ============ データ ============ */
+const KEY = 'miyabi-heyacho-v1';
+const SIZE = { S: '小', M: '中', L: '大' };
+const GARB = { burn: '燃えるゴミ', nonburn: '燃えないゴミ', pet: 'ペットボトル', plastic: 'プラゴミ' };
+const DEFAULT_TASKS = [
+  ['床を拭く（刀の周りのホコリも）', 'M', 7], ['洗濯', 'M', 7], ['皿洗い', 'S', 4], ['寝具', 'S', 7],
+  ['トイレ', 'S', 14], ['お風呂（2回に1回は排水溝も）', 'M', 14], ['エアコン（使う季節のみ）', 'S', 14, [6, 7, 8, 9]],
+  ['台所（電子レンジも）', 'M', 30], ['洗面所（鏡も）', 'S', 30], ['冷蔵庫の中', 'S', 30], ['玄関', 'S', 30],
+  ['洗濯槽', 'L', 45], ['換気扇', 'L', 90], ['窓・網戸', 'L', 180], ['カーテン', 'L', 180], ['ベランダ', 'L', 180],
+];
+const uid = () => Math.random().toString(36).slice(2, 10);
+// リマインダー連携（iPhoneのショートカット経由）
+const REMINDER_DEFAULT = { enabled: false, name: '雅部屋帖リマインダー', time: '07:00', autoGarbage: true, autoShip: true };
+const firstDueFrom = (d, interval) => addDays(d, Math.min(Math.ceil(interval / 2), 7));
+
+function newTask(name, size, interval, months, d) {
+  return { id: uid(), name, size, interval, months: months || null, lastDone: null, firstDue: firstDueFrom(d, interval), paused: false, count: 0, createdAt: d };
+}
+function freshState() {
+  const T = today();
+  const nextWed = addDays(T, (3 - dow(T) + 7) % 7);
+  return {
+    version: 1, createdAt: T,
+    settings: { smallPairs: 2, vacation: null, reminder: { ...REMINDER_DEFAULT } },
+    tasks: DEFAULT_TASKS.map(([n, s, i, m]) => newTask(n, s, i, m, T)),
+    history: {},   // 'YYYY-MM-DD' -> { items:[...], started:bool }
+    flowers: 0,
+    garbage: { checked: { burn: false, nonburn: false, pet: false, plastic: false }, wedRef: { date: nextWed, type: 'nonburn' }, changes: [] },
+    mercari: { items: [] }, // {id,name,regAt,stage:'photo'|'list'|'listed'|'sold'|'rating'|'closed', photoAt, listedAt, reviewAt, soldAt, shipDl, shippedAt, closedAt, result, log:[]}
+  };
+}
+let state;
+try { state = JSON.parse(localStorage.getItem(KEY)); } catch (e) { state = null; }
+if (!state || state.version !== 1) { state = freshState(); }
+// 前の段階のデータを引き継ぐ（復元時にも使う）
+function migrate(s) {
+  if (!s.mercari) s.mercari = { items: [] };
+  if (!s.garbage.changes) s.garbage.changes = [];
+  if (!s.settings) s.settings = { smallPairs: 2, vacation: null };
+  if (!s.settings.reminder) s.settings.reminder = { ...REMINDER_DEFAULT };
+  delete s.shipping;
+  return s;
+}
+migrate(state);
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+save();
+const taskById = id => state.tasks.find(t => t.id === id);
+const mById = id => state.mercari.items.find(m => m.id === id);
+
+/* ============ 判定 ============ */
+const dueOf = t => t.lastDone ? addDays(t.lastDone, t.interval) : t.firstDue;
+const lateRatio = (t, d) => diff(d, dueOf(t)) / t.interval;
+const inSeason = (t, d) => !t.months || !t.months.length || t.months.includes(parse(d).getMonth() + 1);
+const isActive = (t, d) => !t.paused && inSeason(t, d);
+const inVacation = d => { const v = state.settings.vacation; return !!(v && v.start && v.end && d >= v.start && d <= v.end); };
+
+function baseCollectTypes(d) { // いつもの収集日
+  const w = dow(d), r = [];
+  if (w === 1 || w === 4) r.push('burn');
+  if (w === 5) r.push('plastic');
+  if (w === 3) {
+    const ref = state.garbage.wedRef;
+    if (ref && ref.date) {
+      const weeks = Math.round(diff(d, ref.date) / 7);
+      const other = ref.type === 'nonburn' ? 'pet' : 'nonburn';
+      r.push(((weeks % 2) + 2) % 2 === 0 ? ref.type : other);
+    }
+  }
+  return r;
+}
+function collectTypes(d) { // 収集日の変更（年末年始など）を反映
+  let r = baseCollectTypes(d);
+  for (const c of state.garbage.changes || []) {
+    if (c.from === d) r = r.filter(k => k !== c.type);
+    if (c.to && c.to === d && !r.includes(c.type)) r.push(c.type);
+  }
+  return r;
+}
+function nextCollect(k, from) { for (let i = 0; i < 90; i++) { const d = addDays(from, i); if (collectTypes(d).includes(k)) return d; } return null; }
+
+/* ----- 手放し（メルカリ） ----- */
+const addMonths = (s, n) => { const d = parse(s), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day, last)); return fmt(d); };
+const M_STEP = { photo: '写真を撮る', list: '説明と値段を入れて出品', review: '手放し方の見直し' };
+const M_STAGE = { photo: '写真待ち', list: '出品待ち', listed: '出品中', sold: '発送待ち', rating: '評価待ち', closed: '手放し済み' };
+const photoDl = m => addMonths(m.regAt, 1);
+const listDl = m => addMonths(m.regAt, 2);
+const PREP_LEAD = 7; // 期限の何日前から「目安日が来た」とするか
+/** 次の準備工程。due=目安日（ここから優先して出す）, dl=期限 */
+function mStep(m) {
+  if (m.stage === 'photo') return { step: 'photo', due: addDays(photoDl(m), -PREP_LEAD), dl: photoDl(m) };
+  if (m.stage === 'list') return { step: 'list', due: addDays(listDl(m), -PREP_LEAD), dl: listDl(m), after: m.photoAt };
+  if (m.stage === 'listed') return { step: 'review', due: m.reviewAt, dl: m.reviewAt };
+  return null;
+}
+/** 工程を1つ進める（choice は見直しの選択） */
+function mAdvance(m, step, d, choice) {
+  m.log = m.log || [];
+  if (step === 'photo') { m.stage = 'list'; m.photoAt = d; }
+  else if (step === 'list') { m.stage = 'listed'; m.listedAt = d; m.reviewAt = addDays(d, 14); }
+  else if (step === 'review') {
+    m.log.push({ d, choice });
+    if (choice === 'price' || choice === 'keep') m.reviewAt = addDays(d, 14);
+    else { m.stage = 'closed'; m.closedAt = d; m.result = choice === 'give' ? '譲った' : '処分した'; }
+  }
+}
+const REVIEW = { price: '値下げする', give: '譲る', dispose: '処分する', keep: 'このまま出品を続ける' };
+
+const cleanItem = t => ({ kind: 'clean', taskId: t.id, label: t.name, size: t.size, status: 'pending' });
+const mItem = (m, s) => ({ kind: 'mercari', itemId: m.id, step: s.step, label: m.name, dl: s.dl, status: 'pending' });
+
+/** ある日のタスクを決める。ctx = { tasks, checked, mitems, week:{done,rest,pairs} } */
+function planDay(d, ctx) {
+  const items = [];
+  const vac = inVacation(d);
+  // 1. 梱包・発送（お休み期間中も。複数売れたらまとめて1つ）
+  const sold = ctx.mitems.filter(m => m.stage === 'sold');
+  if (sold.length) {
+    const dls = sold.map(m => m.shipDl).filter(Boolean).sort();
+    items.push({ kind: 'ship', itemIds: sold.map(m => m.id), label: sold.map(m => m.name).join('・'), deadline: dls[0] || '', status: 'pending' });
+  }
+  // 2. 翌日が収集日で、チェック済みのゴミ
+  if (!vac) {
+    const g = collectTypes(addDays(d, 1)).filter(k => ctx.checked[k]);
+    if (g.length) items.push({ kind: 'garbage', types: g, label: 'ゴミ出し準備', status: 'pending' });
+  }
+  if (items.length) return items;
+  if (vac) return [{ kind: 'vacation', status: 'rest' }];
+
+  const ts = ctx.tasks.filter(t => isActive(t, d));
+  const off = isOff(d), wi = monIdx(d);
+  const byLate = (a, b) => (lateRatio(b, d) - lateRatio(a, d)) || (b.interval - a.interval);
+
+  // 3. 今週のおやすみ
+  if (!ctx.week.rest) {
+    const mustM = ts.some(t => t.size === 'M' && dueOf(t) < d);
+    const mustL = off && ts.some(t => t.size === 'L' && dueOf(t) < d);
+    if (wi === 6) return [{ kind: 'rest', status: 'rest' }]; // 日曜まで取れなければ日曜に
+    if ((ctx.week.done >= 2 || wi >= 4) && !mustM && !mustL) return [{ kind: 'rest', status: 'rest' }];
+  }
+  // お休み期間の後：期間中に期限が来た掃除を、遅れの割合が大きい順に1日1つずつ（大は土日祝のみ）
+  const v = state.settings.vacation;
+  if (v && v.end && d > v.end && diff(d, v.end) <= 30) {
+    const back = ts.filter(t => dueOf(t) <= v.end && (t.size !== 'L' || off)).sort(byLate);
+    if (back.length) return [cleanItem(back[0])];
+  }
+  // 4. 土日祝で期限の近い「大」（期限の2週間前から）
+  if (off) {
+    const L = ts.filter(t => t.size === 'L' && diff(dueOf(t), d) <= 14).sort(byLate);
+    if (L.length) return [cleanItem(L[0])];
+  }
+  const S = ts.filter(t => t.size === 'S' && dueOf(t) <= d).sort(byLate);
+  // 5. 目安日が来たメルカリの準備タスク（期限の早い順に1つ。期限の来た「小」があれば組み合わせる）
+  const mc = ctx.mitems.map(m => ({ m, s: mStep(m) })).filter(x => x.s && !(x.s.after && x.s.after >= d));
+  const byDl = (a, b) => (a.s.dl < b.s.dl ? -1 : a.s.dl > b.s.dl ? 1 : 0);
+  const mDue = mc.filter(x => x.s.due <= d).sort(byDl);
+  if (mDue.length) return S.length ? [mItem(mDue[0].m, mDue[0].s), cleanItem(S[0])] : [mItem(mDue[0].m, mDue[0].s)];
+  // 6. 中 → 小
+  const M = ts.filter(t => t.size === 'M' && (off
+    ? diff(dueOf(t), d) <= Math.min(Math.floor(t.interval / 4), 7)
+    : dueOf(t) <= d)).sort(byLate);
+  if (M.length) return [cleanItem(M[0])];
+  if (S.length >= 2 && ctx.week.pairs < state.settings.smallPairs) return [cleanItem(S[0]), cleanItem(S[1])];
+  if (S.length) return [cleanItem(S[0])];
+  // 7. 手放しの工程の前倒し（写真・出品のみ。見直しは2週間を待つ）
+  const mEarly = mc.filter(x => x.s.step !== 'review').sort(byDl);
+  if (mEarly.length) return [mItem(mEarly[0].m, mEarly[0].s)];
+  // 8. おやすみ（今週のおやすみが済んでいれば「予定なし」）
+  const restOk = !ctx.week.rest && (ctx.week.done >= 2 || wi >= 4);
+  return [restOk ? { kind: 'rest', status: 'rest' } : { kind: 'free', status: 'rest' }];
+}
+
+/** d より前の同じ週の集計。recs: 日付→items。T以降は「予定どおり終わる」とみなす */
+function weekCounters(d, recs) {
+  const T = today(); const c = { done: 0, rest: false, pairs: 0 };
+  for (let x = weekStart(d); x < d; x = addDays(x, 1)) {
+    const items = recs[x]; if (!items) continue;
+    for (const it of items) {
+      if (it.kind === 'rest') c.rest = true;
+      else if (it.status === 'rest') continue;
+      else if (it.status === 'done' || (x >= T && it.status !== 'skipped')) c.done++;
+    }
+    if (items.filter(i => i.kind === 'clean' && i.size === 'S').length === 2) c.pairs++;
+  }
+  return c;
+}
+const histItems = () => Object.fromEntries(Object.entries(state.history).map(([k, v]) => [k, v.items]));
+
+/** 今日の予定を用意。まだ始めていなければ組み直す */
+function ensureToday() {
+  const T = today();
+  const r = state.history[T];
+  if (r && r.started) return r;
+  const items = planDay(T, {
+    tasks: state.tasks, checked: state.garbage.checked, mitems: state.mercari.items,
+    week: weekCounters(T, histItems()),
+  });
+  state.history[T] = { items, started: false };
+  save();
+  return state.history[T];
+}
+
+/** 今週7日分の表示データ */
+const FUTURE_WEEKS = 13; // 次週から約3ヶ月先まで
+const minWeek = () => weekStart(Object.keys(state.history).concat(state.createdAt).sort()[0]);
+const maxWeek = () => addDays(weekStart(today()), FUTURE_WEEKS * 7);
+
+/** ws から始まる週の表示データ。先の日は今日から順に見込みを計算する */
+function buildWeek(ws) {
+  const T = today(), we = addDays(ws, 6);
+  const todayRec = ensureToday();
+  const recs = histItems();
+  // 見込みの計算用コピー
+  const sim = {
+    tasks: state.tasks.map(t => ({ ...t })),
+    checked: { ...state.garbage.checked },
+    mitems: JSON.parse(JSON.stringify(state.mercari.items)),
+  };
+  const apply = (items, d) => {
+    for (const it of items) {
+      if (it.status === 'skipped') continue;
+      if (it.kind === 'clean') { const t = sim.tasks.find(x => x.id === it.taskId); if (t) t.lastDone = d; }
+      // ゴミは翌朝「出した」ものとする
+      if (it.kind === 'garbage') it.types.forEach(k => sim.checked[k] = false);
+      if (it.kind === 'ship') sim.mitems.forEach(m => { if (it.itemIds.includes(m.id) && m.stage === 'sold') m.stage = 'rating'; });
+      // 見直しは「このまま続ける」とみなす
+      if (it.kind === 'mercari') { const m = sim.mitems.find(x => x.id === it.itemId); if (m) mAdvance(m, it.step, d, 'keep'); }
+    }
+  };
+  // 今日の分は予定どおり終わるものとする（既にできた物は反映済み）
+  apply(todayRec.items.filter(i => i.status === 'pending'), T);
+  for (let d = addDays(T, 1); d <= we; d = addDays(d, 1)) {
+    const items = planDay(d, { ...sim, week: weekCounters(d, recs) }).map(it => ({ ...it, status: it.status === 'pending' ? 'forecast' : it.status }));
+    recs[d] = items; apply(items, d);
+  }
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(ws, i);
+    if (d < T) days.push({ d, type: 'past', items: state.history[d] ? state.history[d].items : null });
+    else if (d === T) days.push({ d, type: 'today', items: todayRec.items });
+    else days.push({ d, type: 'future', items: recs[d] });
+  }
+  return days;
+}
+
+/* ============ 操作 ============ */
+const snapM = ids => ids.map(id => mById(id)).filter(Boolean).map(m => JSON.parse(JSON.stringify(m)));
+const restoreM = snaps => snaps.forEach(s => { const i = state.mercari.items.findIndex(m => m.id === s.id); if (i >= 0) state.mercari.items[i] = s; });
+
+function act(idx, kind, choice) {
+  const T = today(), r = state.history[T], it = r.items[idx];
+  if (!it || it.status !== 'pending') return;
+  if (kind === 'done' && it.kind === 'mercari' && it.step === 'review' && !choice) return openReview(m => act(idx, 'done', m), it.label);
+  const prev = { started: r.started };
+  if (kind === 'done') {
+    if (it.kind === 'clean') {
+      const t = taskById(it.taskId);
+      if (t) { prev.task = { lastDone: t.lastDone, count: t.count }; t.lastDone = T; t.count = (t.count || 0) + 1; }
+    } else if (it.kind === 'ship') {
+      prev.mitems = snapM(it.itemIds);
+      it.itemIds.forEach(id => { const m = mById(id); if (m && m.stage === 'sold') { m.stage = 'rating'; m.shippedAt = T; } });
+    } else if (it.kind === 'mercari') {
+      const m = mById(it.itemId);
+      if (m) { prev.mitems = snapM([m.id]); mAdvance(m, it.step, T, choice); if (choice) it.choice = choice; }
+    }
+    // ゴミ出し準備は、収集日の朝に「出した」を押すまでチェックを残す
+    state.flowers++; prev.flower = true;
+  }
+  it.status = kind === 'done' ? 'done' : 'skipped';
+  it.prev = prev;
+  r.started = true;
+  save(); render();
+  if (kind === 'done') toast('床の間に花が一輪');
+  // ゴミ出し準備ができたら、翌朝の「出す」をリマインダーへ
+  const rm = state.settings.reminder;
+  if (kind === 'done' && it.kind === 'garbage' && rm.enabled && rm.autoGarbage) {
+    setTimeout(() => remind(`${it.types.map(k => GARB[k]).join('・')}を出す`, addDays(T, 1)), 700);
+  }
+}
+function undo(idx) {
+  const T = today(), r = state.history[T], it = r.items[idx];
+  if (!it || !it.prev) return;
+  const p = it.prev;
+  if (p.task) { const t = taskById(it.taskId); if (t) { t.lastDone = p.task.lastDone; t.count = p.task.count; } }
+  if (p.mitems) restoreM(p.mitems);
+  delete it.choice;
+  if (p.flower) state.flowers = Math.max(0, state.flowers - 1);
+  it.status = 'pending'; delete it.prev;
+  if (r.items.every(i => i.status === 'pending' || i.status === 'rest')) r.started = false;
+  save(); render();
+}
+function didToday(id) { // 一覧の「今日やった」
+  const T = today(), r = ensureToday();
+  const idx = r.items.findIndex(i => i.kind === 'clean' && i.taskId === id && i.status === 'pending');
+  if (idx >= 0) return act(idx, 'done');
+  const t = taskById(id); if (!t || t.lastDone === T) return;
+  t.lastDone = T; t.count = (t.count || 0) + 1; state.flowers++;
+  save(); render(); toast(`「${t.name}」を記録しました`);
+}
+
+/* ============ 表示 ============ */
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = s => document.querySelector(s);
+let view = 'today', selDay = null;
+let toastTimer;
+function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800); }
+
+function mark(items) {
+  if (!items) return '';
+  return items.map(i => i.kind === 'clean' ? SIZE[i.size] : i.kind === 'garbage' ? 'ゴ' : i.kind === 'ship' ? '発' : i.kind === 'mercari' ? '手' : i.kind === 'free' ? '・' : '休').join('');
+}
+
+function cardHTML(it, idx, type) {
+  let cls = 'card', kind = '', name = '', sub = '';
+  if (it.kind === 'clean') {
+    const t = taskById(it.taskId);
+    kind = `<span class="badge ${it.size}">${SIZE[it.size]}</span>掃除・家事`;
+    name = esc(t ? t.name : it.label);
+    if (t && type === 'today') sub = it.status === 'done' ? `${t.interval}日ごと ・ 次の目安 ${md(dueOf(t))}` : `${t.interval}日ごと ・ 前回 ${t.lastDone ? md(t.lastDone) : 'まだ記録なし'}`;
+    else if (t && type === 'future') sub = `${t.interval}日ごと`;
+  } else if (it.kind === 'garbage') {
+    kind = 'ゴミ出し準備'; name = it.types.map(k => GARB[k]).join('・');
+    sub = '明日の朝が収集日です';
+  } else if (it.kind === 'ship') {
+    cls += ' ship'; kind = '<span style="color:var(--shu)">最優先</span> 梱包・発送';
+    name = esc(it.label || '売れた物の梱包・発送');
+    sub = (it.itemIds && it.itemIds.length > 1 ? `${it.itemIds.length}点をまとめて ・ ` : '') + (it.deadline ? `発送期限 ${mdJ(it.deadline)}` : '発送期限はメルカリで確認');
+  } else if (it.kind === 'mercari') {
+    kind = `<span class="badge H">手</span>手放し ・ ${M_STEP[it.step]}`;
+    name = esc(it.label);
+    if (it.choice) sub = `見直しの結果：${REVIEW[it.choice]}`;
+    else if (it.step === 'review') sub = '出品から2週間、まだ売れていません';
+    else sub = `${it.step === 'photo' ? '写真' : '出品'}の期限 ${mdJ(it.dl)}`;
+  } else if (it.kind === 'vacation') {
+    cls += ' rest'; name = 'お休み期間'; sub = '期間中はタスクを出しません';
+  } else if (it.kind === 'free') {
+    cls += ' rest'; name = '予定なし'; sub = '期限の来た掃除はありません。自由に過ごしてください。';
+  } else {
+    cls += ' rest'; name = 'おやすみ'; sub = '今日はゆっくり。花は減りません。';
+  }
+  if (type === 'future') cls += ' forecast';
+  if (it.status === 'done') cls += ' done';
+
+  let foot = '';
+  if (type === 'today' && it.status !== 'rest') {
+    if (it.status === 'pending') {
+      foot = `<div class="actions"><button class="btn pri" data-act="done" data-i="${idx}">できた</button>${it.kind === 'ship' ? '' : `<button class="btn sec" data-act="skip" data-i="${idx}">今日は無理</button>`}</div>`;
+    } else {
+      foot = `<div class="result"><span class="st ${it.status}">${it.status === 'done' ? '✓ できた' : '今日は休んだ'}</span><button class="undo" data-act="undo" data-i="${idx}">元に戻す</button></div>`;
+    }
+  } else if (type === 'past' && it.status !== 'rest') {
+    const st = it.status === 'done' ? ['done', '✓ できた'] : it.status === 'skipped' ? ['skipped', '休んだ'] : ['none', '記録なし'];
+    foot = `<div class="result"><span class="st ${st[0]}">${st[1]}</span></div>`;
+  }
+  return `<div class="${cls}">${kind ? `<div class="kind">${kind}</div>` : ''}<div class="name">${name}</div>${sub ? `<div class="sub">${sub}</div>` : ''}${foot}</div>`;
+}
+
+function renderToday() {
+  const T = today();
+  if (!selDay) selDay = T;
+  const ws = weekStart(selDay), curWs = weekStart(T);
+  const days = buildWeek(ws);
+  const sel = days.find(x => x.d === selDay) || days[0];
+  const wOff = diff(ws, curWs) / 7;
+  const wLabel = wOff === 0 ? '今週' : wOff === -1 ? '先週' : wOff === 1 ? '来週' : wOff < 0 ? `${-wOff}週前` : `${wOff}週後`;
+  let h = `<div class="weeknav"><button class="arrow" data-wk="-1" ${ws <= minWeek() ? 'disabled' : ''} aria-label="前の週">‹</button>
+    <div class="wl"><b>${wLabel}</b><span>${md(ws)}〜${md(addDays(ws, 6))}</span></div>
+    <button class="arrow" data-wk="1" ${ws >= maxWeek() ? 'disabled' : ''} aria-label="次の週">›</button></div>`;
+  h += `<div class="week">` + days.map(x => {
+    const c = ['day', x.type, isOff(x.d) ? 'off' : '', x.d === T ? 'today' : '', x.d === sel.d ? 'sel' : ''].join(' ');
+    return `<button class="${c}" data-day="${x.d}"><span class="dw">${WD[dow(x.d)]}</span><span class="dn">${parse(x.d).getDate()}</span><span class="mk">${x.type === 'past' && !x.items ? '' : mark(x.items)}</span></button>`;
+  }).join('') + `</div>`;
+
+  if (sel.d !== T) h += `<div class="backbar"><span>${sel.type === 'past' ? '過去の記録（読むだけ）' : '見込み（読むだけ）'}</span><button class="chip-btn" data-today>今日に戻る</button></div>`;
+
+  const label = sel.type === 'today' ? '今日のおつとめ' : mdJ(sel.d);
+  const tag = sel.type === 'future' ? '<span class="tag fc">見込み</span>' : sel.type === 'past' ? '<span class="tag ro">記録</span>' : '';
+  if (sel.type === 'today') {
+    const out = collectTypes(T).filter(k => state.garbage.checked[k]);
+    if (out.length) h += `<div class="banner"><span>今朝は <b>${out.map(k => GARB[k]).join('・')}</b> の収集日です</span><button class="chip-btn" data-put="${out.join(',')}">出した</button></div>`;
+  }
+  h += `<div class="dayhead">${label}${tag}${sel.items && sel.items.length === 2 ? '<span class="tag ro">2つの日</span>' : ''}</div>`;
+  if (!sel.items) h += `<div class="empty">この日の記録はありません</div>`;
+  else h += sel.items.map((it, i) => cardHTML(it, i, sel.type)).join('');
+  if (sel.type === 'future') h += `<div class="sub" style="font-size:12px;color:var(--sumi)">今日からの分が予定どおり終わるものとして計算しています。ゴミや発送は今の状況で見ています。${wOff >= 2 ? '先の週ほど、実際の予定とずれやすくなります。' : ''}</div>`;
+
+  const n = state.flowers;
+  h += `<div class="tokonoma"><span class="lbl">床の間</span><span class="fl">${n ? '✿'.repeat(Math.min(n, 40)) : '<span style="color:var(--sumi);font-size:12px;letter-spacing:0">達成すると花が増えます</span>'}</span><span class="n">${n}輪</span></div>`;
+  return h;
+}
+
+function testPanel() {
+  return `<details class="test"${sessionStorage.getItem('testOpen') ? ' open' : ''}><summary>試験用パネル（日付の仮操作）</summary>
+  <div class="row"><span>日付を試す</span><input type="date" id="fakeDate" value="${TEST_TODAY || ''}"><button class="sbtn" data-fake>この日で開く</button>${TEST_TODAY ? '<button class="sbtn" data-real>本来の日付に戻す</button>' : ''}</div>
+  <div class="note">動作確認用です。日付を試すと、その日に開いたことになり記録も残ります。気になる時は「すべて消す」で戻せます。</div>
+  </details>`;
+}
+
+/* ----- 一覧 ----- */
+function load() {
+  const T = today();
+  const expect = state.tasks.filter(t => isActive(t, T)).reduce((s, t) => s + 30 / t.interval, 0);
+  const cap = 30 - 4 + state.settings.smallPairs * 30 / 7;
+  return { expect, cap };
+}
+function meterHTML() {
+  const { expect, cap } = load(); const over = expect > cap;
+  return `<div class="meter${over ? ' over' : ''}"><div class="nums"><span>1ヶ月の見込み <span class="big">約${Math.round(expect)}</span>件</span><span>こなせる日数 <span class="big">約${Math.round(cap)}</span>日</span></div>
+  <div class="bar"><i style="width:${Math.min(100, expect / cap * 100)}%"></i></div>
+  <div class="msg">${over ? `枠を約${Math.round(expect - cap)}件超えています。間隔を長くできる掃除がないか見直してみてください。` : `ゴミ出し準備や発送も同じ枠を使います。残り約${Math.round(cap - expect)}件分。`}</div></div>`;
+}
+function dueText(t) {
+  const T = today(), n = diff(dueOf(t), T);
+  if (!inSeason(t, T)) return ['far', '季節外'];
+  if (n < 0) return ['late', `${-n}日過ぎ`];
+  if (n === 0) return ['now', '今日が目安'];
+  if (n <= 7) return ['soon', `あと${n}日`];
+  return ['far', `${md(dueOf(t))}ごろ`];
+}
+function renderList() {
+  const T = today();
+  const order = t => (t.paused ? 1e6 : 0) + (inSeason(t, T) ? 0 : 5e5) + diff(dueOf(t), T);
+  const ts = [...state.tasks].sort((a, b) => order(a) - order(b));
+  let h = `<h2>掃除・家事の一覧</h2>` + meterHTML() + `<button class="addbtn" data-add>＋ 掃除を追加</button>`;
+  h += ts.map(t => {
+    const [cls, txt] = dueText(t);
+    const done = t.lastDone === T;
+    return `<div class="item${t.paused ? ' paused' : ''}"><div class="top"><span class="badge ${t.size}">${SIZE[t.size]}</span><span class="nm">${esc(t.name)}</span><span class="due ${t.paused ? 'far' : cls}">${t.paused ? '休止中' : txt}</span></div>
+    <div class="meta">${t.interval}日ごと ・ 前回 ${t.lastDone ? md(t.lastDone) : 'まだ'}${t.months && t.months.length ? ` ・ ${t.months.join(',')}月のみ` : ''}${t.count ? ` ・ ${t.count}回` : ''}</div>
+    <div class="ops"><button class="did" data-did="${t.id}" ${done || t.paused ? 'disabled' : ''}>${done ? '今日やった ✓' : '今日やった'}</button><button data-edit="${t.id}">編集</button><button data-pause="${t.id}">${t.paused ? '再開' : '休止'}</button><button class="danger" data-del="${t.id}">削除</button></div></div>`;
+  }).join('');
+  if (!ts.length) h += `<div class="empty">掃除が登録されていません</div>`;
+  return h;
+}
+
+/* ----- 編集シート ----- */
+function openEditor(id) {
+  const T = today();
+  const t = id ? taskById(id) : null;
+  const f = { name: t ? t.name : '', size: t ? t.size : 'S', interval: t ? t.interval : 7, months: t && t.months ? [...t.months] : [], lastDone: t ? (t.lastDone || '') : '' };
+  const root = $('#modal-root');
+  const draw = () => {
+    const { expect, cap } = load();
+    const iv = Number(f.interval) || 0;
+    const before = t && isActive(t, T) ? 30 / t.interval : 0;
+    const inS = !f.months.length || f.months.includes(parse(T).getMonth() + 1);
+    const after = expect - before + (iv > 0 && inS && !(t && t.paused) ? 30 / iv : 0);
+    const over = after > cap;
+    const firstDue = iv > 0 ? firstDueFrom(T, iv) : null;
+    root.innerHTML = `<div class="modal" data-close><div class="sheet">
+      <h3>${t ? '掃除を編集' : '掃除を追加'}</h3>
+      <div class="field"><label>掃除の種類</label><input type="text" id="f-name" value="${esc(f.name)}" placeholder="例：床を拭く" maxlength="40"></div>
+      <div class="field"><label>タスク量</label><div class="seg">${['S', 'M', 'L'].map(s => `<button data-size="${s}" class="${f.size === s ? 'on' : ''}">${SIZE[s]}</button>`).join('')}</div>
+        <div class="seg-help">${{ S: '小：平日でも期限が来たら出します。小どうし2つの日もあります。', M: '中：土日祝を優先。平日は期限が来た時だけ。', L: '大：土日祝のみ、これ1つだけの日にします。' }[f.size]}</div></div>
+      <div class="field"><label>掃除間隔</label><div class="inline"><input type="number" id="f-int" min="1" max="365" inputmode="numeric" value="${esc(f.interval)}"><span>日ごと</span></div></div>
+      ${t ? `<div class="field"><label>前回やった日（間隔はこの日から数えます）</label><input type="date" id="f-last" value="${f.lastDone}" max="${T}"></div>` : ''}
+      <div class="field"><label>対象の月（任意・季節限定の掃除のみ）</label><div class="months">${Array.from({ length: 12 }, (_, i) => `<button data-mon="${i + 1}" class="${f.months.includes(i + 1) ? 'on' : ''}">${i + 1}月</button>`).join('')}</div></div>
+      <div class="preview${over ? ' over' : ''}">負荷メーター：1ヶ月の見込み 約${Math.round(expect)}件 → <b>約${Math.round(after)}件</b>（こなせる日数 約${Math.round(cap)}日）${over ? '<br>枠を超えます。間隔の見直しをおすすめします。' : ''}${!t && firstDue ? `<br>初回の目安：${mdJ(firstDue)}` : ''}</div>
+      <div class="err" id="f-err"></div>
+      <div class="actions"><button class="btn sec" data-cancel>やめる</button><button class="btn pri" data-save>${t ? '保存' : '追加'}</button></div>
+    </div></div>`;
+  };
+  const sync = () => {
+    const n = $('#f-name'), i = $('#f-int'), l = $('#f-last');
+    if (n) f.name = n.value; if (i) f.interval = i.value; if (l) f.lastDone = l.value;
+  };
+  draw();
+  root.onclick = e => {
+    const b = e.target.closest('button,[data-close]'); if (!b) return;
+    if (b.dataset.close !== undefined && e.target !== b) return;
+    sync();
+    if (b.dataset.close !== undefined || b.dataset.cancel !== undefined) { root.innerHTML = ''; root.onclick = root.oninput = null; return; }
+    if (b.dataset.size) { f.size = b.dataset.size; draw(); return; }
+    if (b.dataset.mon) { const m = +b.dataset.mon; f.months = f.months.includes(m) ? f.months.filter(x => x !== m) : [...f.months, m].sort((a, c) => a - c); draw(); return; }
+    if (b.dataset.save !== undefined) {
+      const name = f.name.trim(), iv = Math.round(Number(f.interval));
+      const err = !name ? '掃除の種類を入れてください' : !(iv >= 1 && iv <= 365) ? '間隔は1〜365日で入れてください' : (f.lastDone && f.lastDone > T) ? '前回やった日に未来の日付は入れられません' : '';
+      if (err) { $('#f-err').textContent = err; return; }
+      if (t) {
+        Object.assign(t, { name, size: f.size, interval: iv, months: f.months.length ? f.months : null });
+        if (f.lastDone !== (t.lastDone || '')) t.lastDone = f.lastDone || null;
+        toast('保存しました');
+      } else {
+        state.tasks.push(newTask(name, f.size, iv, f.months.length ? f.months : null, T));
+        toast(`追加しました（初回は${md(firstDueFrom(T, iv))}ごろ）`);
+      }
+      save(); root.innerHTML = ''; root.onclick = root.oninput = null; render();
+    }
+  };
+  root.oninput = e => { if (e.target.id === 'f-int') { sync(); const pos = e.target.selectionStart; draw(); const el = $('#f-int'); el.focus(); try { el.setSelectionRange(pos, pos); } catch (_) {} } };
+}
+
+/* ----- 小さなシート ----- */
+function openSheet(html, onClick) {
+  const root = $('#modal-root');
+  const close = () => { root.innerHTML = ''; root.onclick = root.oninput = null; };
+  root.innerHTML = `<div class="modal" data-close><div class="sheet">${html}</div></div>`;
+  root.onclick = e => {
+    const b = e.target.closest('button,[data-close]'); if (!b) return;
+    if (b.dataset.close !== undefined && e.target !== b) return;
+    if (b.dataset.close !== undefined || b.dataset.cancel !== undefined) return close();
+    if (onClick(b, close) === true) close();
+  };
+}
+function openReview(cb, name) {
+  openSheet(`<h3>手放し方の見直し</h3><div class="sub" style="margin-bottom:12px">「${esc(name)}」は出品から2週間、まだ売れていません。どうしますか？</div>
+    <div class="choices">${Object.entries(REVIEW).map(([k, v]) => `<button class="choice" data-choice="${k}">${v}${k === 'price' || k === 'keep' ? '<small>2週間後にもう一度見直します</small>' : '<small>手放し済みにします</small>'}</button>`).join('')}</div>
+    <div class="actions"><button class="btn sec" data-cancel>やめる</button></div>`,
+    b => { if (b.dataset.choice) { const c = b.dataset.choice; setTimeout(() => cb(c)); return true; } });
+}
+
+/* ----- ゴミ ----- */
+const SCHED = { burn: '月・木', nonburn: '水（隔週）', pet: '水（隔週）', plastic: '金' };
+const relDay = d => ({ 0: '今日', 1: '明日', 2: '明後日' }[diff(d, today())] || '');
+function renderGarbage() {
+  const T = today(), g = state.garbage, ref = g.wedRef || {};
+  let h = `<h2>ゴミ</h2><div class="note2">出す量になったらスイッチを入れてください。収集日の前夜に「ゴミ出し準備」のタスクになります。収集日の朝に「出した」を押すとスイッチが切れます。押さなければ次の収集日に持ち越します。</div>`;
+  h += Object.entries(GARB).map(([k, v]) => {
+    const nx = nextCollect(k, T), on = g.checked[k];
+    let st = '';
+    if (on && nx === T) st = `<button class="chip-btn" data-put="${k}">出した</button>`;
+    else if (on && nx === addDays(T, 1)) st = `<span class="gst now">今夜準備</span>`;
+    else if (on && nx) st = `<span class="gst">${md(addDays(nx, -1))}の夜に準備</span>`;
+    return `<div class="grow${on ? ' on' : ''}"><div class="gl"><div class="gn">${v}</div><div class="gs">${SCHED[k]} ・ 次は ${nx ? `${relDay(nx) ? `<b>${relDay(nx)}</b> ` : ''}${mdJ(nx)}` : '未定'}</div></div>
+      <div class="gr">${st}${on && nx && nx !== T && state.settings.reminder.enabled ? `<button class="mini" data-remind-garb="${k}" aria-label="${v}の収集日の朝をリマインダーに登録">通知</button>` : ''}<label class="sw" aria-label="${v}を出す"><input type="checkbox" data-garb="${k}" ${on ? 'checked' : ''}><i></i></label></div></div>`;
+  }).join('');
+
+  const weds = []; for (let d = addDays(T, (3 - dow(T) + 7) % 7), i = 0; i < 4; i++, d = addDays(d, 7)) weds.push(d);
+  h += `<h2>水曜の隔週</h2><div class="panel">
+    <div class="row2"><span>直近の水曜日</span><input type="date" id="wedDate" value="${ref.date || ''}"></div>
+    <div class="row2"><span>その日に出す物</span><select id="wedType"><option value="nonburn"${ref.type === 'nonburn' ? ' selected' : ''}>燃えないゴミ</option><option value="pet"${ref.type === 'pet' ? ' selected' : ''}>ペットボトル</option></select></div>
+    <div class="note2">これからの水曜：${weds.map(w => { const k = collectTypes(w).find(x => x === 'nonburn' || x === 'pet'); return `${md(w)} ${k ? GARB[k] : '収集なし'}`; }).join(' ／ ')}</div></div>`;
+
+  const ch = [...(g.changes || [])].map((c, i) => ({ ...c, i })).sort((a, b) => (a.from < b.from ? -1 : 1));
+  h += `<h2>収集日の変更</h2><div class="panel"><div class="note2">年末年始など、自治体の予定を見て直します。</div>
+    ${ch.length ? ch.map(c => `<div class="chrow${c.from < T && (!c.to || c.to < T) ? ' old' : ''}"><span>${GARB[c.type]}：${mdJ(c.from)} → ${c.to ? mdJ(c.to) : '収集なし'}</span><button class="mini danger" data-chdel="${c.i}">削除</button></div>`).join('') : '<div class="note2">変更はありません</div>'}
+    <div class="chform"><select id="chType">${Object.entries(GARB).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <label>いつもの収集日<input type="date" id="chFrom"></label><label>変更後（空欄なら収集なし）<input type="date" id="chTo"></label>
+    <div class="err" id="chErr"></div><button class="btn sec" data-chadd>変更を追加</button></div></div>`;
+  return h;
+}
+
+/* ----- 手放し帖 ----- */
+function mercariLoad(extra = 0) {
+  const T = today(), { expect, cap } = load();
+  const sPerMonth = state.tasks.filter(t => t.size === 'S' && isActive(t, T)).reduce((s, t) => s + 30 / t.interval, 0);
+  // 2ヶ月で準備タスクに使える枠：小と組み合わせられる日（小の日の半分と見込む）＋空いている日
+  const slots = Math.round(2 * (sPerMonth / 2 + Math.max(0, cap - expect)));
+  const steps = state.mercari.items.reduce((s, m) => s + (m.stage === 'photo' ? 2 : m.stage === 'list' ? 1 : 0), 0) + extra;
+  return { steps, slots };
+}
+const left = d => { const n = diff(d, today()); return n < 0 ? `<span class="late">${-n}日過ぎ</span>` : n === 0 ? '<span class="late">今日まで</span>' : `あと${n}日`; };
+let mWarn = '';
+function renderMercari() {
+  const T = today(), items = state.mercari.items;
+  const { steps, slots } = mercariLoad();
+  let h = `<h2>手放し帖</h2><div class="panel"><div class="row2"><input type="text" id="mName" placeholder="売りたい物の名前" maxlength="40"><button class="btn pri small" data-madd>登録</button></div>
+    <div class="note2">登録日から1ヶ月以内に写真、2ヶ月以内に出品まで終えます。売れたら「売れた！」を押すと、発送を最優先にします。</div>
+    <div class="note2">出品までの残り工程 ${steps}件 ／ 2ヶ月でこなせる目安 約${slots}件</div>
+    ${mWarn ? `<div class="warn">${mWarn}</div>` : ''}</div>`;
+  const order = { sold: 0, rating: 1, photo: 2, list: 2, listed: 3 };
+  const key = m => { const s = mStep(m); return s ? s.dl : m.shipDl || ''; };
+  const act_ = items.filter(m => m.stage !== 'closed').sort((a, b) => (order[a.stage] - order[b.stage]) || (key(a) < key(b) ? -1 : 1));
+  if (!act_.length) h += `<div class="empty">登録された物はありません</div>`;
+  h += act_.map(m => {
+    let info = '', ops = '';
+    if (m.stage === 'photo') { info = `写真 ${md(photoDl(m))}まで（${left(photoDl(m))}） ・ 出品 ${md(listDl(m))}まで`; ops = `<button class="did" data-mdo="${m.id}:photo">写真を撮った</button>`; }
+    if (m.stage === 'list') { info = `写真 済み（${md(m.photoAt)}） ・ 出品 ${md(listDl(m))}まで（${left(listDl(m))}）`; ops = `<button class="did" data-mdo="${m.id}:list">出品した</button>`; }
+    if (m.stage === 'listed') { info = `${md(m.listedAt)}に出品（${diff(T, m.listedAt)}日目） ・ 見直し ${md(m.reviewAt)}`; ops = `<button class="sold" data-msold="${m.id}">売れた！</button><button data-mdo="${m.id}:review">見直す</button>`; }
+    if (m.stage === 'sold') { info = `${md(m.soldAt)}に売れました ・ ${m.shipDl ? `発送期限 ${md(m.shipDl)}（${left(m.shipDl)}）` : '発送期限は未入力'}`; ops = `<button data-munsold="${m.id}">売れたを取り消す</button>`; }
+    if (m.stage === 'rating') { info = `${md(m.shippedAt)}に発送 ・ 評価の通知が来たら評価します`; ops = `<button class="did" data-mrate="${m.id}">評価した</button>`; }
+    if (m.stage !== 'sold') ops += `<button class="danger" data-mdel="${m.id}">削除</button>`;
+    return `<div class="item mcard ${m.stage}"><div class="top"><span class="badge H">手</span><span class="nm">${esc(m.name)}</span><span class="stg ${m.stage}">${M_STAGE[m.stage]}</span></div>
+      <div class="meta">${info}</div><div class="meta">登録 ${md(m.regAt)}</div><div class="ops">${ops}</div></div>`;
+  }).join('');
+  const closed = items.filter(m => m.stage === 'closed').sort((a, b) => (a.closedAt < b.closedAt ? 1 : -1));
+  if (closed.length) h += `<details class="closed"><summary>手放した物（${closed.length}）</summary>${closed.map(m => `<div class="chrow"><span>${esc(m.name)}</span><span class="note2">${m.result} ・ ${md(m.closedAt)}</span></div>`).join('')}</details>`;
+  return h;
+}
+function mDo(id, step, choice) {
+  const T = today(), r = ensureToday();
+  const idx = r.items.findIndex(i => i.kind === 'mercari' && i.itemId === id && i.step === step && i.status === 'pending');
+  if (idx >= 0) return act(idx, 'done', choice);
+  const m = mById(id); if (!m) return;
+  if (step === 'review' && !choice) return openReview(c => mDo(id, step, c), m.name);
+  mAdvance(m, step, T, choice); state.flowers++;
+  save(); render(); toast(`「${m.name}」を記録しました`);
+}
+function mRegister() {
+  const el = $('#mName'), name = el ? el.value.trim() : '';
+  if (!name) return toast('名前を入れてください');
+  const { steps, slots } = mercariLoad(2);
+  state.mercari.items.push({ id: uid(), name, regAt: today(), stage: 'photo', log: [] });
+  mWarn = steps > slots ? `登録が多く、2ヶ月以内に出品まで終わらない見込みです（残り工程 ${steps}件 ／ 目安 約${slots}件）。急がない物は後から登録するのがおすすめです。` : '';
+  save(); render(); toast(`登録しました（出品は${md(addMonths(today(), 2))}まで）`);
+}
+function openSold(id) {
+  const m = mById(id), T = today();
+  openSheet(`<h3>売れた！</h3><div class="sub" style="margin-bottom:12px">「${esc(m.name)}」</div>
+    <div class="field"><label>発送期限（メルカリで選んだもの）</label><input type="date" id="s-dl" value="${addDays(T, 2)}" min="${T}"></div>
+    <div class="actions"><button class="btn sec" data-cancel>やめる</button><button class="btn pri" data-ok>発送を予定に入れる</button></div>`,
+    b => {
+      if (b.dataset.ok === undefined) return;
+      Object.assign(m, { stage: 'sold', soldAt: T, shipDl: $('#s-dl').value || '' });
+      const started = ensureToday().started;
+      save(); render(); toast(started ? '今日は始めているので、明日の最優先にします' : '今日の予定を組み直して、発送を入れました');
+      const rm = state.settings.reminder;
+      if (rm.enabled && rm.autoShip && m.shipDl) setTimeout(() => remind(`発送期限：${m.name}`, m.shipDl), 700);
+      return true;
+    });
+}
+
+/* ----- リマインダー（ショートカット経由） ----- */
+const appUrl = () => location.href.split('#')[0].split('?')[0];
+/** ショートカット「雅部屋帖リマインダー」に {title, due:"YYYY/MM/DD HH:MM"} を渡す */
+function remind(title, date, time) {
+  const r = state.settings.reminder;
+  const payload = JSON.stringify({ title, due: `${date.replace(/-/g, '/')} ${time || r.time}` });
+  toast('ショートカットでリマインダーに登録します');
+  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(r.name)}&input=text&text=${encodeURIComponent(payload)}`;
+}
+function reminderSection() {
+  const r = state.settings.reminder;
+  const tg = (key, label) => `<div class="row2"><span>${label}</span><label class="sw"><input type="checkbox" data-rm="${key}" ${r[key] ? 'checked' : ''}><i></i></label></div>`;
+  return `<div class="sh">リマインダー連携（iPhone）</div>
+  <div class="panel">
+    ${tg('enabled', 'ショートカットで登録する')}
+    ${r.enabled ? `
+    <div class="row2"><span>ショートカットの名前</span><input type="text" id="rmName" value="${esc(r.name)}" style="max-width:190px"></div>
+    <div class="row2"><span>朝の通知の時刻</span><input type="time" id="rmTime" value="${r.time}"></div>
+    ${tg('autoGarbage', 'ゴミ出し準備ができたら、翌朝に通知')}
+    ${tg('autoShip', '売れた時、発送期限の朝に通知')}
+    <button class="btn sec wide" data-rm-test>試しに登録してみる（2分後に通知）</button>` : ''}
+    <div class="note2">iPhoneの「ショートカット」アプリに、一度だけ専用のショートカットを作ると使えます。</div>
+    <details class="howto"><summary>ショートカットと、毎晩の確認リマインダーの作り方</summary>
+      <ol>
+        <li>「ショートカット」アプリで「＋」を押し、名前を <b>${esc(r.name)}</b> にします（上の名前と同じにします）。</li>
+        <li>アクション「<b>入力から辞書を取得</b>」を追加し、入力を「ショートカットの入力」にします。</li>
+        <li>「<b>辞書の値を取得</b>」を追加し、キーを <code>title</code> にします。</li>
+        <li>もう一つ「<b>辞書の値を取得</b>」を追加し、辞書を2.の「辞書」、キーを <code>due</code> にします。</li>
+        <li>「<b>入力から日付を取得</b>」を追加し、入力を4.の「辞書の値」にします。</li>
+        <li>「<b>新規リマインダーを追加</b>」を追加し、内容を3.の「辞書の値」にします。「通知」をオンにして、日時を5.の「日付」にします。リストは好きなもの（例：雅部屋帖）を選べます。</li>
+        <li>上の「試しに登録してみる」で、リマインダーに入るか確かめます。初回は許可を求められるので「許可」を押します。</li>
+      </ol>
+      <p><b>毎晩の確認</b>は、「リマインダー」アプリで「雅部屋帖を確認」を作り、日時を毎日21時・繰り返し「毎日」にします。「URL」欄に次のアドレスを入れると、通知からすぐ開けます。</p>
+      <div class="row2"><code class="url">${esc(appUrl())}</code><button class="mini" data-copy-url>コピー</button></div>
+      <p>登録した後は、スワイプでこのアプリに戻ってください。</p>
+    </details>
+  </div>`;
+}
+
+/* ----- 設定 ----- */
+function renderSettings() {
+  const T = today(), s = state.settings, v = s.vacation, { expect, cap } = load();
+  let vNow = '';
+  if (v) {
+    const st = T < v.start ? `${diff(v.start, T)}日後から` : T <= v.end ? '<b>お休み中</b>' : '終了';
+    vNow = `<div class="vnow"><span>${mdJ(v.start)} 〜 ${mdJ(v.end)}（${st}）</span><button class="mini danger" data-vclear>解除</button></div>`;
+  }
+  return `<h2>設定</h2>
+  <div class="sh">小を2つ出す日数</div>
+  <div class="panel"><div class="stepper"><span>週に</span><button data-pairs="-1" ${s.smallPairs <= 0 ? 'disabled' : ''} aria-label="減らす">−</button><b>${s.smallPairs}</b><button data-pairs="1" ${s.smallPairs >= 7 ? 'disabled' : ''} aria-label="増やす">＋</button><span>回まで</span></div>
+    <div class="note2">「小＋小」の日を週に何回まで作るかです。0回にすると、小も1日1つだけになります。「小＋手放しの準備」の日は数えません。</div>
+    <div class="note2">負荷メーター：1ヶ月の見込み 約${Math.round(expect)}件 ／ こなせる日数 約${Math.round(cap)}日${expect > cap ? ' <span class="late">（枠を超えています）</span>' : ''}</div></div>
+
+  <div class="sh">お休み期間</div>
+  <div class="panel">${vNow}
+    <div class="row2"><span>開始日</span><input type="date" id="vStart" value="${v ? v.start : ''}"></div>
+    <div class="row2"><span>終了日</span><input type="date" id="vEnd" value="${v ? v.end : ''}"></div>
+    <div class="err" id="vErr"></div>
+    <button class="btn sec wide" data-vset>${v ? 'この期間に変更' : 'この期間で設定'}</button>
+    <div class="note2">期間中は、梱包・発送のほかはタスクを出しません。終了の翌日から再開し、遅れた掃除を遅れの割合が大きい順に1日1つずつ消化します。</div></div>
+
+  ${reminderSection()}
+
+  <div class="sh">データ</div>
+  <div class="panel">
+    <button class="btn sec wide" data-backup>バックアップを保存</button>
+    <button class="btn sec wide" data-restore>バックアップから復元</button>
+    <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+    <div class="note2">データはこの端末のブラウザに保存しています。ブラウザのデータを消すと失われるので、時々バックアップを保存してください。${state.lastBackup ? `前回の保存：${mdJ(state.lastBackup)}` : 'まだ保存していません。'}</div>
+    <button class="btn sec wide danger" data-wipe>すべて消す</button></div>
+  ${testPanel()}`;
+}
+function doBackup() {
+  state.lastBackup = today(); save();
+  const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `miyabi-heyacho-${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  render(); toast('バックアップを保存しました');
+}
+function doRestore(file) {
+  const rd = new FileReader();
+  rd.onload = () => {
+    let data;
+    try { data = JSON.parse(rd.result); } catch (e) { return toast('読み込めないファイルです'); }
+    if (!data || data.version !== 1 || !Array.isArray(data.tasks) || typeof data.history !== 'object' || !data.garbage) return toast('雅部屋帖のバックアップではないようです');
+    const when = data.lastBackup ? `${mdJ(data.lastBackup)}の` : '';
+    if (!confirm(`${when}バックアップで、今のデータをすべて置き換えます。よろしいですか？\n（掃除 ${data.tasks.length}件・記録 ${Object.keys(data.history).length}日分）`)) return;
+    state = migrate(data); save(); selDay = null; render(); toast('復元しました');
+  };
+  rd.readAsText(file);
+}
+
+/* ----- 画面全体 ----- */
+const NAV = [['today', '今', '今日'], ['garbage', '芥', 'ゴミ'], ['list', '帖', '一覧'], ['mercari', '手', '手放し帖'], ['settings', '設', '設定']];
+function render() {
+  const T = today();
+  if (selDay && (weekStart(selDay) < minWeek() || weekStart(selDay) > maxWeek())) selDay = T;
+  const head = `${TEST_TODAY ? '<div class="testdate">試験中：' + mdJ(T) + ' として表示しています</div>' : ''}<header><h1>雅部屋帖</h1><span class="date">${mdJ(T)}</span></header>`;
+  const body = { list: renderList, garbage: renderGarbage, mercari: renderMercari, settings: renderSettings }[view] || renderToday;
+  $('#app').innerHTML = head + body();
+  $('#nav').innerHTML = NAV.map(([k, ic, lb]) => `<button data-nav="${k}" class="${view === k ? 'on' : ''}${READY.includes(k) ? '' : ' soon'}"><span class="ic">${ic}</span>${lb}</button>`).join('');
+}
+const READY = ['today', 'garbage', 'list', 'mercari', 'settings'];
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.closest('#modal-root')) return;
+  const ds = b.dataset;
+  if (ds.nav) { if (READY.includes(ds.nav)) { view = ds.nav; if (view === 'today') selDay = today(); render(); window.scrollTo(0, 0); } else toast('この画面は次の段階で作ります'); return; }
+  // ゴミ
+  if (ds.put) { const ks = ds.put.split(','); ks.forEach(k => state.garbage.checked[k] = false); save(); render(); toast(`${ks.map(k => GARB[k]).join('・')}を出しました`); return; }
+  if (ds.chadd !== undefined) {
+    const type = $('#chType').value, from = $('#chFrom').value, to = $('#chTo').value;
+    const err = !from ? 'いつもの収集日を入れてください' : !baseCollectTypes(from).includes(type) ? `${mdJ(from)}は${GARB[type]}のいつもの収集日ではありません` : (to && to === from) ? '変更後の日が同じです' : '';
+    if (err) { $('#chErr').textContent = err; return; }
+    state.garbage.changes.push({ type, from, to: to || null }); save(); render(); toast('収集日の変更を追加しました'); return;
+  }
+  if (ds.chdel !== undefined) { state.garbage.changes.splice(+ds.chdel, 1); save(); render(); return; }
+  // 手放し帖
+  if (ds.madd !== undefined) return mRegister();
+  if (ds.mdo) { const [id, step] = ds.mdo.split(':'); return mDo(id, step); }
+  if (ds.msold) return openSold(ds.msold);
+  if (ds.munsold) { const m = mById(ds.munsold); Object.assign(m, { stage: 'listed', soldAt: null, shipDl: null }); save(); render(); toast('出品中に戻しました'); return; }
+  if (ds.mrate) { const m = mById(ds.mrate); Object.assign(m, { stage: 'closed', closedAt: today(), result: '売れた' }); state.flowers++; save(); render(); toast(`「${m.name}」を手放しました`); return; }
+  if (ds.mdel) { const m = mById(ds.mdel); if (confirm(`「${m.name}」を手放し帖から削除します。よろしいですか？`)) { state.mercari.items = state.mercari.items.filter(x => x !== m); mWarn = ''; save(); render(); toast('削除しました'); } return; }
+  if (ds.day) { selDay = ds.day; render(); return; }
+  if (ds.wk) { // 前後の週へ。今週なら今日、それ以外は月曜を選ぶ
+    const ws = addDays(weekStart(selDay || today()), 7 * +ds.wk);
+    if (ws < minWeek() || ws > maxWeek()) return;
+    selDay = ws === weekStart(today()) ? today() : ws; render(); return;
+  }
+  if (ds.today !== undefined) { selDay = today(); render(); return; }
+  if (ds.act === 'done' || ds.act === 'skip') return act(+ds.i, ds.act);
+  if (ds.act === 'undo') return undo(+ds.i);
+  if (ds.add !== undefined) return openEditor(null);
+  if (ds.edit) return openEditor(ds.edit);
+  if (ds.did) return didToday(ds.did);
+  if (ds.pause) { const t = taskById(ds.pause); t.paused = !t.paused; save(); render(); toast(t.paused ? '休止しました' : '再開しました'); return; }
+  if (ds.del) { const t = taskById(ds.del); if (confirm(`「${t.name}」を削除します。よろしいですか？\n（これまでの回数も消えます）`)) { state.tasks = state.tasks.filter(x => x !== t); save(); render(); toast('削除しました'); } return; }
+  // 試験用
+  if (ds.fake !== undefined) { const v = $('#fakeDate').value; if (v) setTestDate(v); return; }
+  if (ds.real !== undefined) { setTestDate(null); return; }
+  // 設定
+  if (ds.pairs) { state.settings.smallPairs = Math.max(0, Math.min(7, state.settings.smallPairs + +ds.pairs)); save(); render(); return; }
+  if (ds.vset !== undefined) {
+    const start = $('#vStart').value, end = $('#vEnd').value;
+    const err = !start || !end ? '開始日と終了日の両方を入れてください' : end < start ? '終了日が開始日より前になっています' : '';
+    if (err) { $('#vErr').textContent = err; return; }
+    state.settings.vacation = { start, end }; save(); render(); toast(`お休み期間を設定しました（${md(end)}の翌日から再開）`); return;
+  }
+  if (ds.vclear !== undefined) { if (confirm('お休み期間を解除します。よろしいですか？')) { state.settings.vacation = null; save(); render(); toast('解除しました'); } return; }
+  if (ds.rmTest !== undefined) { const n = new Date(Date.now() + 2 * 60000); return remind('雅部屋帖の試し通知', fmt(n), `${pad(n.getHours())}:${pad(n.getMinutes())}`); }
+  if (ds.remindGarb) { const k = ds.remindGarb; return remind(`${GARB[k]}を出す`, nextCollect(k, today())); }
+  if (ds.copyUrl !== undefined) { navigator.clipboard.writeText(appUrl()).then(() => toast('コピーしました'), () => toast('コピーできませんでした')); return; }
+  if (ds.backup !== undefined) return doBackup();
+  if (ds.restore !== undefined) { $('#restoreFile').click(); return; }
+  if (ds.wipe !== undefined) { if (confirm('すべてのデータ（掃除の一覧・記録・花・ゴミ・手放し帖・設定）を消して、初めの状態に戻します。元には戻せません。よろしいですか？')) { localStorage.removeItem(KEY); localStorage.removeItem(TEST_KEY); TEST_TODAY = null; state = freshState(); save(); selDay = null; render(); toast('初期状態に戻しました'); } return; }
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.id === 'restoreFile' && el.files[0]) { doRestore(el.files[0]); el.value = ''; return; }
+  if (el.dataset.rm) { state.settings.reminder[el.dataset.rm] = el.checked; save(); render(); return; }
+  if (el.id === 'rmName') { const v = el.value.trim(); if (v) { state.settings.reminder.name = v; save(); render(); toast('名前を保存しました'); } else render(); return; }
+  if (el.id === 'rmTime' && el.value) { state.settings.reminder.time = el.value; save(); render(); return; }
+  if (el.dataset.garb) { state.garbage.checked[el.dataset.garb] = el.checked; save(); render(); }
+  if (el.id === 'wedDate' || el.id === 'wedType') {
+    const date = $('#wedDate').value;
+    if (date && dow(date) !== 3) { toast('水曜日を選んでください'); render(); return; }
+    state.garbage.wedRef = { date, type: $('#wedType').value }; save(); render();
+  }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'mName' && !e.isComposing) mRegister(); });
+document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.test')) { if (e.target.open) sessionStorage.setItem('testOpen', '1'); else sessionStorage.removeItem('testOpen'); } }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+
+render();
+// ホーム画面のアプリとして、電波がなくても開けるようにする（https で公開した時だけ）
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
