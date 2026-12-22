@@ -35,12 +35,13 @@ h2{font-family:var(--mincho);font-weight:600;font-size:17px;margin:18px 0 10px;l
 .day .dn{font-family:var(--mincho);font-size:17px;font-weight:600;line-height:1.2}
 .day .mk{font-size:10px;color:var(--sumi);min-height:14px;letter-spacing:-.05em}
 .day.off .dw,.day.off .dn{color:var(--shu)}
+.day.sat .dw,.day.sat .dn{color:#2468b4}
 .day.today{border-color:var(--murasaki);box-shadow:inset 0 0 0 1px var(--murasaki)}
 .day.sel{background:var(--murasaki);border-color:var(--murasaki)}
 .day.sel .dw,.day.sel .dn,.day.sel .mk{color:#fff}
 .day.past .mk{color:var(--matcha)}
 .backbar{display:flex;justify-content:space-between;align-items:center;margin:10px 0 0;font-size:13px;color:var(--sumi)}
-.chip-btn{border:1px solid var(--murasaki);color:var(--murasaki);background:transparent;border-radius:999px;padding:4px 12px;font-size:13px}
+.chip-btn{white-space:nowrap;flex:none;border:1px solid var(--murasaki);color:var(--murasaki);background:transparent;border-radius:999px;padding:4px 12px;font-size:13px}
 
 /* タスク */
 .dayhead{font-family:var(--mincho);font-size:15px;margin:16px 0 8px;display:flex;align-items:center;gap:8px}
@@ -67,11 +68,6 @@ h2{font-family:var(--mincho);font-weight:600;font-size:17px;margin:18px 0 10px;l
 .undo{background:none;border:none;color:var(--ai);font-size:13px;text-decoration:underline;padding:4px}
 .empty{color:var(--sumi);font-size:14px;text-align:center;padding:20px 0}
 
-/* 床の間 */
-.tokonoma{margin-top:18px;border-top:1px solid var(--line);padding-top:12px;display:flex;align-items:center;gap:12px}
-.tokonoma .lbl{font-family:var(--mincho);font-size:13px;color:var(--sumi);white-space:nowrap}
-.tokonoma .fl{color:var(--murasaki);letter-spacing:2px;font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
-.tokonoma .n{font-family:var(--mincho);font-size:13px;white-space:nowrap}
 
 /* 試験用 */
 details.test{margin-top:20px;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;font-size:14px}
@@ -164,7 +160,7 @@ details.test summary{color:var(--sumi);font-size:13px}
 .late{color:var(--shu)}
 details.closed{margin-top:14px;font-size:14px}
 details.closed summary{color:var(--sumi);font-size:13px;margin-bottom:6px}
-.choices{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.askname{font-family:var(--mincho);font-weight:600;font-size:18px;display:flex;align-items:center;gap:8px;margin-bottom:6px}.choices{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .choice{border:1px solid var(--line);background:#fff;border-radius:10px;padding:12px;text-align:left;font-weight:600;font-family:var(--mincho);font-size:16px}
 .choice small{display:block;font-family:var(--gothic);font-weight:400;font-size:12px;color:var(--sumi)}
 
@@ -265,7 +261,6 @@ function freshState() {
     settings: { smallPairs: 2, vacation: null, reminder: { ...REMINDER_DEFAULT } },
     tasks: DEFAULT_TASKS.map(([n, s, i, m]) => newTask(n, s, i, m, T)),
     history: {},   // 'YYYY-MM-DD' -> { items:[...], started:bool }
-    flowers: 0,
     garbage: { checked: { burn: false, nonburn: false, pet: false, plastic: false }, wedRef: { date: nextWed, type: 'nonburn' }, changes: [] },
     mercari: { items: [] }, // {id,name,regAt,stage:'photo'|'list'|'listed'|'sold'|'rating'|'closed', photoAt, listedAt, reviewAt, soldAt, shipDl, shippedAt, closedAt, result, log:[]}
   };
@@ -279,7 +274,7 @@ function migrate(s) {
   if (!s.garbage.changes) s.garbage.changes = [];
   if (!s.settings) s.settings = { smallPairs: 2, vacation: null };
   if (!s.settings.reminder) s.settings.reminder = { ...REMINDER_DEFAULT };
-  delete s.shipping;
+  delete s.shipping; delete s.flowers;
   return s;
 }
 migrate(state);
@@ -346,8 +341,24 @@ function mAdvance(m, step, d, choice) {
 }
 const REVIEW = { price: '値下げする', give: '譲る', dispose: '処分する', keep: 'このまま出品を続ける' };
 
-const cleanItem = t => ({ kind: 'clean', taskId: t.id, label: t.name, size: t.size, status: 'pending' });
+const cleanItem = t => ({ kind: 'clean', taskId: t.id, label: t.name, size: t.size, interval: t.interval, status: 'pending' });
 const mItem = (m, s) => ({ kind: 'mercari', itemId: m.id, step: s.step, label: m.name, dl: s.dl, status: 'pending' });
+/* ----- 週の上限 ----- */
+const MID_MAX = 2;       // 「中」は週に2回まで（3回以上は出さない）
+const LONG_DAYS = 180;   // 「大」のうち、間隔がこの日数以上の物は週に1つまで
+const isLong = t => t.size === 'L' && t.interval >= LONG_DAYS;
+/** 今週だけの例外（ポップアップで選んだ結果） */
+const capEx = d => (state.capEx && state.capEx.week === weekStart(d)) ? state.capEx : { week: weekStart(d), allow: [], deny: [] };
+function capOk(t, d, week) {
+  if (capEx(d).allow.includes(t.id)) return true;
+  if (t.size === 'M') return week.mid < MID_MAX;
+  if (isLong(t)) return week.long.every(id => id === t.id);
+  return true;
+}
+/** 来週に回すと大きく遅れるか（間隔の半分、最大30日を超えて遅れる） */
+const nextChance = (t, d) => addDays(weekStart(d), t.size === 'L' ? 12 : 7); // 大は来週の土曜、中は来週の月曜
+const cannotWait = (t, d) => diff(nextChance(t, d), dueOf(t)) > Math.min(t.interval / 2, 30);
+
 
 /** ある日のタスクを決める。ctx = { tasks, checked, mitems, week:{done,rest,pairs} } */
 function planDay(d, ctx) {
@@ -367,7 +378,8 @@ function planDay(d, ctx) {
   if (items.length) return items;
   if (vac) return [{ kind: 'vacation', status: 'rest' }];
 
-  const ts = ctx.tasks.filter(t => isActive(t, d));
+  // 週の上限（中・周期の長い大）に達した掃除は外す。relax は「上限を超えてでも出したい物」を調べる時に使う
+  const ts = ctx.tasks.filter(t => isActive(t, d) && (capOk(t, d, ctx.week) || (ctx.relax && cannotWait(t, d) && !capEx(d).deny.includes(t.id))));
   const off = isOff(d), wi = monIdx(d);
   const byLate = (a, b) => (lateRatio(b, d) - lateRatio(a, d)) || (b.interval - a.interval);
 
@@ -412,7 +424,7 @@ function planDay(d, ctx) {
 
 /** d より前の同じ週の集計。recs: 日付→items。T以降は「予定どおり終わる」とみなす */
 function weekCounters(d, recs) {
-  const T = today(); const c = { done: 0, rest: false, pairs: 0 };
+  const T = today(); const c = { done: 0, rest: false, pairs: 0, mid: 0, long: [] };
   for (let x = weekStart(d); x < d; x = addDays(x, 1)) {
     const items = recs[x]; if (!items) continue;
     for (const it of items) {
@@ -421,6 +433,10 @@ function weekCounters(d, recs) {
       else if (it.status === 'done' || (x >= T && it.status !== 'skipped')) c.done++;
     }
     if (items.filter(i => i.kind === 'clean' && i.size === 'S').length === 2) c.pairs++;
+    for (const it of items.filter(i => i.kind === 'clean')) { // 休んだ物も「出した」と数える
+      if (it.size === 'M') c.mid++;
+      if (isLong({ size: it.size, interval: it.interval || (taskById(it.taskId) || {}).interval })) c.long.push(it.taskId);
+    }
   }
   return c;
 }
@@ -504,13 +520,12 @@ function act(idx, kind, choice) {
       if (m) { prev.mitems = snapM([m.id]); mAdvance(m, it.step, T, choice); if (choice) it.choice = choice; }
     }
     // ゴミ出し準備は、収集日の朝に「出した」を押すまでチェックを残す
-    state.flowers++; prev.flower = true;
   }
   it.status = kind === 'done' ? 'done' : 'skipped';
   it.prev = prev;
   r.started = true;
   save(); render();
-  if (kind === 'done') toast('床の間に花が一輪');
+  if (kind === 'done') toast('おつかれさまでした');
   // ゴミ出し準備ができたら、翌朝の「出す」をリマインダーへ
   const rm = state.settings.reminder;
   if (kind === 'done' && it.kind === 'garbage' && rm.enabled && rm.autoGarbage) {
@@ -524,7 +539,6 @@ function undo(idx) {
   if (p.task) { const t = taskById(it.taskId); if (t) { t.lastDone = p.task.lastDone; t.count = p.task.count; } }
   if (p.mitems) restoreM(p.mitems);
   delete it.choice;
-  if (p.flower) state.flowers = Math.max(0, state.flowers - 1);
   it.status = 'pending'; delete it.prev;
   if (r.items.every(i => i.status === 'pending' || i.status === 'rest')) r.started = false;
   save(); render();
@@ -534,7 +548,7 @@ function didToday(id) { // 一覧の「今日やった」
   const idx = r.items.findIndex(i => i.kind === 'clean' && i.taskId === id && i.status === 'pending');
   if (idx >= 0) return act(idx, 'done');
   const t = taskById(id); if (!t || t.lastDone === T) return;
-  t.lastDone = T; t.count = (t.count || 0) + 1; state.flowers++;
+  t.lastDone = T; t.count = (t.count || 0) + 1;
   save(); render(); toast(`「${t.name}」を記録しました`);
 }
 
@@ -576,7 +590,7 @@ function cardHTML(it, idx, type) {
   } else if (it.kind === 'free') {
     cls += ' rest'; name = '予定なし'; sub = '期限の来た掃除はありません。自由に過ごしてください。';
   } else {
-    cls += ' rest'; name = 'おやすみ'; sub = '今日はゆっくり。花は減りません。';
+    cls += ' rest'; name = 'おやすみ'; sub = '今日はゆっくりしましょう。';
   }
   if (type === 'future') cls += ' forecast';
   if (it.status === 'done') cls += ' done';
@@ -607,7 +621,7 @@ function renderToday() {
     <div class="wl"><b>${wLabel}</b><span>${md(ws)}〜${md(addDays(ws, 6))}</span></div>
     <button class="arrow" data-wk="1" ${ws >= maxWeek() ? 'disabled' : ''} aria-label="次の週">›</button></div>`;
   h += `<div class="week">` + days.map(x => {
-    const c = ['day', x.type, isOff(x.d) ? 'off' : '', x.d === T ? 'today' : '', x.d === sel.d ? 'sel' : ''].join(' ');
+    const c = ['day', x.type, HOLIDAYS.has(x.d) || dow(x.d) === 0 ? 'off' : dow(x.d) === 6 ? 'sat' : '', x.d === T ? 'today' : '', x.d === sel.d ? 'sel' : ''].join(' ');
     return `<button class="${c}" data-day="${x.d}"><span class="dw">${WD[dow(x.d)]}</span><span class="dn">${parse(x.d).getDate()}</span><span class="mk">${x.type === 'past' && !x.items ? '' : mark(x.items)}</span></button>`;
   }).join('') + `</div>`;
 
@@ -620,12 +634,12 @@ function renderToday() {
     if (out.length) h += `<div class="banner"><span>今朝は <b>${out.map(k => GARB[k]).join('・')}</b> の収集日です</span><button class="chip-btn" data-put="${out.join(',')}">出した</button></div>`;
   }
   h += `<div class="dayhead">${label}${tag}${sel.items && sel.items.length === 2 ? '<span class="tag ro">2つの日</span>' : ''}</div>`;
+  const ask = sel.type === 'today' ? capAsk() : null;
+  if (ask) h += `<div class="banner" style="margin:0 0 10px"><span>「${esc(ask.name)}」は週の上限を超えます</span><button class="chip-btn" data-capask>相談する</button></div>`;
   if (!sel.items) h += `<div class="empty">この日の記録はありません</div>`;
   else h += sel.items.map((it, i) => cardHTML(it, i, sel.type)).join('');
-  if (sel.type === 'future') h += `<div class="sub" style="font-size:12px;color:var(--sumi)">今日からの分が予定どおり終わるものとして計算しています。ゴミや発送は今の状況で見ています。${wOff >= 2 ? '先の週ほど、実際の予定とずれやすくなります。' : ''}</div>`;
+  if (sel.type === 'future') h += `<div class="sub" style="font-size:12px;color:var(--sumi)">今日からの分が予定どおり終わるものとして計算しています。週の上限は守るものとし、ゴミや発送は今の状況で見ています。${wOff >= 2 ? '先の週ほど、実際の予定とずれやすくなります。' : ''}</div>`;
 
-  const n = state.flowers;
-  h += `<div class="tokonoma"><span class="lbl">床の間</span><span class="fl">${n ? '✿'.repeat(Math.min(n, 40)) : '<span style="color:var(--sumi);font-size:12px;letter-spacing:0">達成すると花が増えます</span>'}</span><span class="n">${n}輪</span></div>`;
   return h;
 }
 
@@ -749,6 +763,36 @@ function openReview(cb, name) {
     b => { if (b.dataset.choice) { const c = b.dataset.choice; setTimeout(() => cb(c)); return true; } });
 }
 
+/** 上限を超えてでも今日出すか、相談が必要な掃除を返す（なければ null） */
+function capAsk() {
+  const T = today(), r = ensureToday();
+  if (r.started) return null;
+  const week = weekCounters(T, histItems());
+  const items = planDay(T, { tasks: state.tasks, checked: state.garbage.checked, mitems: state.mercari.items, week, relax: true });
+  const hit = items.filter(i => i.kind === 'clean').map(i => taskById(i.taskId)).find(t => t && !capOk(t, T, week));
+  return hit || null;
+}
+function decideCap(id, key) {
+  const ex = capEx(today());
+  state.capEx = { week: ex.week, allow: [...ex.allow], deny: [...ex.deny] };
+  state.capEx[key].push(id);
+  save(); render();
+}
+let askShown = '';
+function openCapAsk(t) {
+  const T = today(), late = diff(T, dueOf(t));
+  askShown = T + t.id;
+  const rule = t.size === 'M' ? `「中」の掃除は、今週すでに${MID_MAX}回出しています。` : `間隔が${LONG_DAYS}日以上の「大」の掃除は、今週すでに1つ出しています。`;
+  const plan = state.history[T].items.map(i => i.kind === 'clean' || i.kind === 'mercari' ? `「${esc(i.label)}」` : i.kind === 'rest' ? 'おやすみ' : '予定なし').join('と');
+  openSheet(`<h3>週の上限を超えますが、今日出しますか？</h3>
+    <div class="askname"><span class="badge ${t.size}">${SIZE[t.size]}</span>${esc(t.name)}</div>
+    <div class="sub" style="margin-bottom:12px">${rule}ただ、この掃除は${late > 0 ? `目安を${late}日過ぎていて` : '目安が来ていて'}、来週に回すと${diff(nextChance(t, T), dueOf(t))}日遅れになります。</div>
+    <div class="choices"><button class="choice" data-cap="allow">今日出す<small>今週だけ、上限を超えて出します</small></button>
+    <button class="choice" data-cap="deny">来週に回す<small>今日は${plan}になります</small></button></div>
+    <div class="actions"><button class="btn sec" data-cancel>あとで決める</button></div>`,
+    b => { if (b.dataset.cap) { const k = b.dataset.cap; setTimeout(() => decideCap(t.id, k)); return true; } });
+}
+
 /* ----- ゴミ ----- */
 const SCHED = { burn: '月・木', nonburn: '水（隔週）', pet: '水（隔週）', plastic: '金' };
 const relDay = d => ({ 0: '今日', 1: '明日', 2: '明後日' }[diff(d, today())] || '');
@@ -823,7 +867,7 @@ function mDo(id, step, choice) {
   if (idx >= 0) return act(idx, 'done', choice);
   const m = mById(id); if (!m) return;
   if (step === 'review' && !choice) return openReview(c => mDo(id, step, c), m.name);
-  mAdvance(m, step, T, choice); state.flowers++;
+  mAdvance(m, step, T, choice);
   save(); render(); toast(`「${m.name}」を記録しました`);
 }
 function mRegister() {
@@ -953,6 +997,12 @@ function render() {
   const body = { list: renderList, garbage: renderGarbage, mercari: renderMercari, settings: renderSettings }[view] || renderToday;
   $('#app').innerHTML = head + body();
   $('#nav').innerHTML = NAV.map(([k, ic, lb]) => `<button data-nav="${k}" class="${view === k ? 'on' : ''}${READY.includes(k) ? '' : ' soon'}"><span class="ic">${ic}</span>${lb}</button>`).join('');
+  autoAsk();
+}
+// 上限を超える相談は、同じ掃除につき1日1回だけ自動で開く
+function autoAsk() {
+  if (view !== 'today' || selDay !== today() || $('#modal-root').innerHTML) return;
+  const t = capAsk(); if (t && askShown !== today() + t.id) openCapAsk(t);
 }
 const READY = ['today', 'garbage', 'list', 'mercari', 'settings'];
 
@@ -974,8 +1024,9 @@ document.addEventListener('click', e => {
   if (ds.mdo) { const [id, step] = ds.mdo.split(':'); return mDo(id, step); }
   if (ds.msold) return openSold(ds.msold);
   if (ds.munsold) { const m = mById(ds.munsold); Object.assign(m, { stage: 'listed', soldAt: null, shipDl: null }); save(); render(); toast('出品中に戻しました'); return; }
-  if (ds.mrate) { const m = mById(ds.mrate); Object.assign(m, { stage: 'closed', closedAt: today(), result: '売れた' }); state.flowers++; save(); render(); toast(`「${m.name}」を手放しました`); return; }
+  if (ds.mrate) { const m = mById(ds.mrate); Object.assign(m, { stage: 'closed', closedAt: today(), result: '売れた' }); save(); render(); toast(`「${m.name}」を手放しました`); return; }
   if (ds.mdel) { const m = mById(ds.mdel); if (confirm(`「${m.name}」を手放し帖から削除します。よろしいですか？`)) { state.mercari.items = state.mercari.items.filter(x => x !== m); mWarn = ''; save(); render(); toast('削除しました'); } return; }
+  if (ds.capask !== undefined) { const t = capAsk(); if (t) openCapAsk(t); return; }
   if (ds.day) { selDay = ds.day; render(); return; }
   if (ds.wk) { // 前後の週へ。今週なら今日、それ以外は月曜を選ぶ
     const ws = addDays(weekStart(selDay || today()), 7 * +ds.wk);
@@ -1007,7 +1058,7 @@ document.addEventListener('click', e => {
   if (ds.copyUrl !== undefined) { navigator.clipboard.writeText(appUrl()).then(() => toast('コピーしました'), () => toast('コピーできませんでした')); return; }
   if (ds.backup !== undefined) return doBackup();
   if (ds.restore !== undefined) { $('#restoreFile').click(); return; }
-  if (ds.wipe !== undefined) { if (confirm('すべてのデータ（掃除の一覧・記録・花・ゴミ・手放し帖・設定）を消して、初めの状態に戻します。元には戻せません。よろしいですか？')) { localStorage.removeItem(KEY); localStorage.removeItem(TEST_KEY); TEST_TODAY = null; state = freshState(); save(); selDay = null; render(); toast('初期状態に戻しました'); } return; }
+  if (ds.wipe !== undefined) { if (confirm('すべてのデータ（掃除の一覧・記録・ゴミ・手放し帖・設定）を消して、初めの状態に戻します。元には戻せません。よろしいですか？')) { localStorage.removeItem(KEY); localStorage.removeItem(TEST_KEY); TEST_TODAY = null; state = freshState(); save(); selDay = null; render(); toast('初期状態に戻しました'); } return; }
 });
 document.addEventListener('change', e => {
   const el = e.target;
