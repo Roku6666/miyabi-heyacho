@@ -233,7 +233,12 @@ const isOff = s => dow(s) === 0 || dow(s) === 6 || HOLIDAYS.has(s);
 const TEST_KEY = 'miyabi-heyacho-testdate';
 let TEST_TODAY = localStorage.getItem(TEST_KEY) || null;
 function setTestDate(v) { TEST_TODAY = v || null; if (v) localStorage.setItem(TEST_KEY, v); else localStorage.removeItem(TEST_KEY); selDay = null; render(); window.scrollTo(0, 0); }
-const today = () => TEST_TODAY || fmt(new Date());
+// 1日の区切り：この時刻までは前の日のうちとみなす（設定で変えられる）
+const DAY_START = 4, DAY_START_MAX = 8;
+const dayStart = () => { const v = state && state.settings ? state.settings.dayStart : null; return Number.isInteger(v) ? v : DAY_START; };
+const today = () => { if (TEST_TODAY) return TEST_TODAY; const d = new Date(); d.setHours(d.getHours() - dayStart()); return fmt(d); };
+/** 0時は過ぎたが、まだ区切りの前（＝画面の日付が暦より1日前） */
+const lateNight = () => !TEST_TODAY && fmt(new Date()) !== today();
 
 /* ============ データ ============ */
 const KEY = 'miyabi-heyacho-v1';
@@ -250,18 +255,20 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const REMINDER_DEFAULT = { enabled: false, name: '雅部屋帖リマインダー', time: '07:00', autoGarbage: true, autoShip: true };
 const firstDueFrom = (d, interval) => addDays(d, Math.min(Math.ceil(interval / 2), 7));
 
+// 後回しにしない掃除（初めの値。一覧の「編集」で変えられる）
+const isUrgentName = (name, size) => size !== 'L' && name.includes('皿洗い');
 function newTask(name, size, interval, months, d) {
-  return { id: uid(), name, size, interval, months: months || null, lastDone: null, firstDue: firstDueFrom(d, interval), paused: false, count: 0, createdAt: d };
+  return { id: uid(), name, size, interval, months: months || null, lastDone: null, firstDue: firstDueFrom(d, interval), paused: false, count: 0, createdAt: d, urgent: isUrgentName(name, size) };
 }
 function freshState() {
   const T = today();
   const nextWed = addDays(T, (3 - dow(T) + 7) % 7);
   return {
     version: 1, createdAt: T,
-    settings: { smallPairs: 2, vacation: null, reminder: { ...REMINDER_DEFAULT } },
+    settings: { dayStart: DAY_START, smallPairs: 2, vacation: null, reminder: { ...REMINDER_DEFAULT } },
     tasks: DEFAULT_TASKS.map(([n, s, i, m]) => newTask(n, s, i, m, T)),
     history: {},   // 'YYYY-MM-DD' -> { items:[...], started:bool }
-    garbage: { checked: { burn: false, nonburn: false, pet: false, plastic: false }, wedRef: { date: nextWed, type: 'nonburn' }, changes: [] },
+    garbage: { checked: { burn: false, nonburn: false, pet: false, plastic: false }, since: {}, wedRef: { date: nextWed, type: 'nonburn' }, changes: [] },
     mercari: { items: [] }, // {id,name,regAt,stage:'photo'|'list'|'listed'|'sold'|'rating'|'closed', photoAt, listedAt, reviewAt, soldAt, shipDl, shippedAt, closedAt, result, log:[]}
   };
 }
@@ -274,7 +281,10 @@ function migrate(s) {
   if (!s.garbage.changes) s.garbage.changes = [];
   if (!s.settings) s.settings = { smallPairs: 2, vacation: null };
   if (!s.settings.reminder) s.settings.reminder = { ...REMINDER_DEFAULT };
-  delete s.shipping; delete s.flowers;
+  if (!Number.isInteger(s.settings.dayStart)) s.settings.dayStart = DAY_START;
+  for (const t of s.tasks) if (typeof t.urgent !== 'boolean') t.urgent = isUrgentName(t.name, t.size);
+  if (!s.garbage.since) { s.garbage.since = {}; for (const k in s.garbage.checked) if (s.garbage.checked[k]) s.garbage.since[k] = today(); }
+  delete s.shipping; delete s.flowers; delete s.outbox; delete s.settings.widget;
   return s;
 }
 migrate(state);
@@ -313,6 +323,20 @@ function collectTypes(d) { // 収集日の変更（年末年始など）を反�
   return r;
 }
 function nextCollect(k, from) { for (let i = 0; i < 90; i++) { const d = addDays(from, i); if (collectTypes(d).includes(k)) return d; } return null; }
+
+/** ゴミのスイッチ。入れた日を覚えておき、出しそびれを見つける */
+function setGarb(k, on) {
+  const g = state.garbage;
+  g.checked[k] = on;
+  if (on) g.since[k] = today(); else delete g.since[k];
+}
+/** スイッチを入れた後の収集日が、「出した」を押さないまま過ぎたか */
+function garbMissed(k) {
+  const g = state.garbage, s = g.since[k], T = today();
+  if (!g.checked[k] || !s) return false;
+  for (let c = addDays(s, 1); c < T; c = addDays(c, 1)) if (collectTypes(c).includes(k)) return true;
+  return false;
+}
 
 /* ----- 手放し（メルカリ） ----- */
 const addMonths = (s, n) => { const d = parse(s), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day, last)); return fmt(d); };
@@ -357,11 +381,50 @@ function capOk(t, d, week) {
 }
 /** 来週に回すと大きく遅れるか（間隔の半分、最大30日を超えて遅れる） */
 const nextChance = (t, d) => addDays(weekStart(d), t.size === 'L' ? 12 : 7); // 大は来週の土曜、中は来週の月曜
-const cannotWait = (t, d) => diff(nextChance(t, d), dueOf(t)) > Math.min(t.interval / 2, 30);
+const cannotWait = (t, d) => isCarry(t, d) || diff(nextChance(t, d), dueOf(t)) > Math.min(t.interval / 2, 30);
+/** その日に出してよい掃除か。relax は「上限を超えてでも出したい物」を調べる時に使う */
+const allowed = (t, d, ctx) => isActive(t, d) && (capOk(t, d, ctx.week) || (ctx.relax && cannotWait(t, d) && !capEx(d).deny.includes(t.id)));
 
+/* ----- 後回しにしない物 ----- */
+/** 「後回しにしない」掃除が、目安の日を過ぎた・前の日に出して終わらなかった */
+function isCarry(t, d) {
+  if (!t.urgent || t.size === 'L') return false;
+  if (dueOf(t) < d) return true;
+  const y = addDays(d, -1), r = state.history[y];
+  return !!r && r.items.some(i => i.kind === 'clean' && i.taskId === t.id && i.status !== 'done') && !(t.lastDone && t.lastDone >= y);
+}
 
-/** ある日のタスクを決める。ctx = { tasks, checked, mitems, week:{done,rest,pairs} } */
+/** ある日のタスクを決める。ctx = { tasks, checked, mitems, week:{done,rest,pairs,mid,long}, relax? }
+ *  できなかった衛生面の物があれば最優先にし、「中」までの物をもう1つだけ組み合わせる */
 function planDay(d, ctx) {
+  if (inVacation(d)) return baseDay(d, ctx);
+  const missed = collectTypes(addDays(d, 1)).filter(k => ctx.checked[k] && garbMissed(k));
+  const carry = ctx.tasks.filter(t => isCarry(t, d) && allowed(t, d, ctx)).sort((a, b) => lateRatio(b, d) - lateRatio(a, d));
+  if (!missed.length && !carry.length) return baseDay(d, ctx);
+
+  const carryItem = t => ({ ...cleanItem(t), carry: true, late: Math.max(0, diff(d, dueOf(t))) });
+  const rest = ctx.tasks.filter(t => t.size !== 'L' && !carry.includes(t)); // 「大」とは組み合わせない
+  const top = baseDay(d, { ...ctx, tasks: rest }).filter(i => i.kind === 'ship' || i.kind === 'garbage');
+  top.forEach(i => { if (i.kind === 'garbage' && missed.length) i.missed = missed; });
+  if (top.length >= 2) return top;
+  if (top.length && carry.length) return [top[0], carryItem(carry[0])];
+  if (top.length && !missed.length) return top;
+
+  // 組み合わせる1つを選ぶ。「中」が2つになる時も、週の上限は守る
+  let c2 = ctx;
+  const head = top.length ? top[0] : carryItem(carry[0]);
+  if (!top.length) {
+    c2 = { ...ctx, relax: false, week: { ...ctx.week, mid: ctx.week.mid + (head.size === 'M' ? 1 : 0) } };
+    const next = carry.slice(1).find(t => allowed(t, d, c2));
+    if (next) return [head, carryItem(next)];
+  }
+  const mate = baseDay(d, { ...c2, tasks: rest, checked: {}, mitems: ctx.mitems.filter(m => m.stage !== 'sold') })
+    .find(i => i.kind === 'clean' || (i.kind === 'mercari' && !i.early));
+  return mate ? [head, mate] : [head];
+}
+
+/** いつもの決め方 */
+function baseDay(d, ctx) {
   const items = [];
   const vac = inVacation(d);
   // 1. 梱包・発送（お休み期間中も。複数売れたらまとめて1つ）
@@ -378,8 +441,8 @@ function planDay(d, ctx) {
   if (items.length) return items;
   if (vac) return [{ kind: 'vacation', status: 'rest' }];
 
-  // 週の上限（中・周期の長い大）に達した掃除は外す。relax は「上限を超えてでも出したい物」を調べる時に使う
-  const ts = ctx.tasks.filter(t => isActive(t, d) && (capOk(t, d, ctx.week) || (ctx.relax && cannotWait(t, d) && !capEx(d).deny.includes(t.id))));
+  // 週の上限（中・周期の長い大）に達した掃除は外す
+  const ts = ctx.tasks.filter(t => allowed(t, d, ctx));
   const off = isOff(d), wi = monIdx(d);
   const byLate = (a, b) => (lateRatio(b, d) - lateRatio(a, d)) || (b.interval - a.interval);
 
@@ -416,7 +479,7 @@ function planDay(d, ctx) {
   if (S.length) return [cleanItem(S[0])];
   // 7. 手放しの工程の前倒し（写真・出品のみ。見直しは2週間を待つ）
   const mEarly = mc.filter(x => x.s.step !== 'review').sort(byDl);
-  if (mEarly.length) return [mItem(mEarly[0].m, mEarly[0].s)];
+  if (mEarly.length) return [{ ...mItem(mEarly[0].m, mEarly[0].s), early: true }];
   // 8. おやすみ（今週のおやすみが済んでいれば「予定なし」）
   const restOk = !ctx.week.rest && (ctx.week.done >= 2 || wi >= 4);
   return [restOk ? { kind: 'rest', status: 'rest' } : { kind: 'free', status: 'rest' }];
@@ -432,7 +495,8 @@ function weekCounters(d, recs) {
       else if (it.status === 'rest') continue;
       else if (it.status === 'done' || (x >= T && it.status !== 'skipped')) c.done++;
     }
-    if (items.filter(i => i.kind === 'clean' && i.size === 'S').length === 2) c.pairs++;
+    // 後回しにしない物が入った日は「小＋小」に数えない
+    if (!items.some(i => i.carry) && items.filter(i => i.kind === 'clean' && i.size === 'S').length === 2) c.pairs++;
     for (const it of items.filter(i => i.kind === 'clean')) { // 休んだ物も「出した」と数える
       if (it.size === 'M') c.mid++;
       if (isLong({ size: it.size, interval: it.interval || (taskById(it.taskId) || {}).interval })) c.long.push(it.taskId);
@@ -504,7 +568,7 @@ const snapM = ids => ids.map(id => mById(id)).filter(Boolean).map(m => JSON.pars
 const restoreM = snaps => snaps.forEach(s => { const i = state.mercari.items.findIndex(m => m.id === s.id); if (i >= 0) state.mercari.items[i] = s; });
 
 function act(idx, kind, choice) {
-  const T = today(), r = state.history[T], it = r.items[idx];
+  const T = today(), r = state.history[T], it = r && r.items[idx];
   if (!it || it.status !== 'pending') return;
   if (kind === 'done' && it.kind === 'mercari' && it.step === 'review' && !choice) return openReview(m => act(idx, 'done', m), it.label);
   const prev = { started: r.started };
@@ -533,7 +597,7 @@ function act(idx, kind, choice) {
   }
 }
 function undo(idx) {
-  const T = today(), r = state.history[T], it = r.items[idx];
+  const T = today(), r = state.history[T], it = r && r.items[idx];
   if (!it || !it.prev) return;
   const p = it.prev;
   if (p.task) { const t = taskById(it.taskId); if (t) { t.lastDone = p.task.lastDone; t.count = p.task.count; } }
@@ -564,6 +628,7 @@ function mark(items) {
   return items.map(i => i.kind === 'clean' ? SIZE[i.size] : i.kind === 'garbage' ? 'ゴ' : i.kind === 'ship' ? '発' : i.kind === 'mercari' ? '手' : i.kind === 'free' ? '・' : '休').join('');
 }
 
+const PRI = '<span style="color:var(--shu)">優先</span> ';
 function cardHTML(it, idx, type) {
   let cls = 'card', kind = '', name = '', sub = '';
   if (it.kind === 'clean') {
@@ -572,9 +637,16 @@ function cardHTML(it, idx, type) {
     name = esc(t ? t.name : it.label);
     if (t && type === 'today') sub = it.status === 'done' ? `${t.interval}日ごと ・ 次の目安 ${md(dueOf(t))}` : `${t.interval}日ごと ・ 前回 ${t.lastDone ? md(t.lastDone) : 'まだ記録なし'}`;
     else if (t && type === 'future') sub = `${t.interval}日ごと`;
+    if (it.carry) {
+      kind = PRI + kind;
+      if (it.status !== 'done' && it.late) sub = `目安を${it.late}日過ぎています ・ ${sub || it.interval + '日ごと'}`;
+    }
   } else if (it.kind === 'garbage') {
-    kind = 'ゴミ出し準備'; name = it.types.map(k => GARB[k]).join('・');
-    sub = '明日の朝が収集日です';
+    kind = (it.missed ? PRI : '') + 'ゴミ出し準備'; name = it.types.map(k => GARB[k]).join('・');
+    sub = type === 'today' && lateNight() ? 'この後の朝が収集日です' : '明日の朝が収集日です';
+    if (type !== 'today') sub = '翌朝が収集日です';
+    if (it.missed) sub += `<br>${it.missed.map(k => GARB[k]).join('・')}は、前の収集日に「出した」が押されていません`;
+    if (it.missed && type === 'today' && it.status === 'pending') sub += ` <button class="mini" data-put="${it.missed.join(',')}">もう出してあった</button>`;
   } else if (it.kind === 'ship') {
     cls += ' ship'; kind = '<span style="color:var(--shu)">最優先</span> 梱包・発送';
     name = esc(it.label || '売れた物の梱包・発送');
@@ -680,7 +752,7 @@ function renderList() {
     const [cls, txt] = dueText(t);
     const done = t.lastDone === T;
     return `<div class="item${t.paused ? ' paused' : ''}"><div class="top"><span class="badge ${t.size}">${SIZE[t.size]}</span><span class="nm">${esc(t.name)}</span><span class="due ${t.paused ? 'far' : cls}">${t.paused ? '休止中' : txt}</span></div>
-    <div class="meta">${t.interval}日ごと ・ 前回 ${t.lastDone ? md(t.lastDone) : 'まだ'}${t.months && t.months.length ? ` ・ ${t.months.join(',')}月のみ` : ''}${t.count ? ` ・ ${t.count}回` : ''}</div>
+    <div class="meta">${t.interval}日ごと ・ 前回 ${t.lastDone ? md(t.lastDone) : 'まだ'}${t.months && t.months.length ? ` ・ ${t.months.join(',')}月のみ` : ''}${t.count ? ` ・ ${t.count}回` : ''}${t.urgent ? ' ・ <span class="late">後回しにしない</span>' : ''}</div>
     <div class="ops"><button class="did" data-did="${t.id}" ${done || t.paused ? 'disabled' : ''}>${done ? '今日やった ✓' : '今日やった'}</button><button data-edit="${t.id}">編集</button><button data-pause="${t.id}">${t.paused ? '再開' : '休止'}</button><button class="danger" data-del="${t.id}">削除</button></div></div>`;
   }).join('');
   if (!ts.length) h += `<div class="empty">掃除が登録されていません</div>`;
@@ -691,7 +763,7 @@ function renderList() {
 function openEditor(id) {
   const T = today();
   const t = id ? taskById(id) : null;
-  const f = { name: t ? t.name : '', size: t ? t.size : 'S', interval: t ? t.interval : 7, months: t && t.months ? [...t.months] : [], lastDone: t ? (t.lastDone || '') : '' };
+  const f = { name: t ? t.name : '', size: t ? t.size : 'S', interval: t ? t.interval : 7, months: t && t.months ? [...t.months] : [], lastDone: t ? (t.lastDone || '') : '', urgent: !!(t && t.urgent) };
   const root = $('#modal-root');
   const draw = () => {
     const { expect, cap } = load();
@@ -707,6 +779,8 @@ function openEditor(id) {
       <div class="field"><label>タスク量</label><div class="seg">${['S', 'M', 'L'].map(s => `<button data-size="${s}" class="${f.size === s ? 'on' : ''}">${SIZE[s]}</button>`).join('')}</div>
         <div class="seg-help">${{ S: '小：平日でも期限が来たら出します。小どうし2つの日もあります。', M: '中：土日祝を優先。平日は期限が来た時だけ。', L: '大：土日祝のみ、これ1つだけの日にします。' }[f.size]}</div></div>
       <div class="field"><label>掃除間隔</label><div class="inline"><input type="number" id="f-int" min="1" max="365" inputmode="numeric" value="${esc(f.interval)}"><span>日ごと</span></div></div>
+      ${f.size === 'L' ? '' : `<div class="field"><div class="row2"><span>後回しにしない</span><label class="sw" aria-label="後回しにしない"><input type="checkbox" id="f-urg" ${f.urgent ? 'checked' : ''}><i></i></label></div>
+        <div class="seg-help">目安の日にできなかったら、次の日から最優先で出します。その日は「中」までの物と合わせて2つになることがあります。</div></div>`}
       ${t ? `<div class="field"><label>前回やった日（間隔はこの日から数えます）</label><input type="date" id="f-last" value="${f.lastDone}" max="${T}"></div>` : ''}
       <div class="field"><label>対象の月（任意・季節限定の掃除のみ）</label><div class="months">${Array.from({ length: 12 }, (_, i) => `<button data-mon="${i + 1}" class="${f.months.includes(i + 1) ? 'on' : ''}">${i + 1}月</button>`).join('')}</div></div>
       <div class="preview${over ? ' over' : ''}">負荷メーター：1ヶ月の見込み 約${Math.round(expect)}件 → <b>約${Math.round(after)}件</b>（こなせる日数 約${Math.round(cap)}日）${over ? '<br>枠を超えます。間隔の見直しをおすすめします。' : ''}${!t && firstDue ? `<br>初回の目安：${mdJ(firstDue)}` : ''}</div>
@@ -716,7 +790,8 @@ function openEditor(id) {
   };
   const sync = () => {
     const n = $('#f-name'), i = $('#f-int'), l = $('#f-last');
-    if (n) f.name = n.value; if (i) f.interval = i.value; if (l) f.lastDone = l.value;
+    const u = $('#f-urg');
+    if (n) f.name = n.value; if (i) f.interval = i.value; if (l) f.lastDone = l.value; if (u) f.urgent = u.checked;
   };
   draw();
   root.onclick = e => {
@@ -731,11 +806,11 @@ function openEditor(id) {
       const err = !name ? '掃除の種類を入れてください' : !(iv >= 1 && iv <= 365) ? '間隔は1〜365日で入れてください' : (f.lastDone && f.lastDone > T) ? '前回やった日に未来の日付は入れられません' : '';
       if (err) { $('#f-err').textContent = err; return; }
       if (t) {
-        Object.assign(t, { name, size: f.size, interval: iv, months: f.months.length ? f.months : null });
+        Object.assign(t, { name, size: f.size, interval: iv, months: f.months.length ? f.months : null, urgent: f.urgent && f.size !== 'L' });
         if (f.lastDone !== (t.lastDone || '')) t.lastDone = f.lastDone || null;
         toast('保存しました');
       } else {
-        state.tasks.push(newTask(name, f.size, iv, f.months.length ? f.months : null, T));
+        state.tasks.push({ ...newTask(name, f.size, iv, f.months.length ? f.months : null, T), urgent: f.urgent && f.size !== 'L' });
         toast(`追加しました（初回は${md(firstDueFrom(T, iv))}ごろ）`);
       }
       save(); root.innerHTML = ''; root.onclick = root.oninput = null; render();
@@ -783,7 +858,7 @@ function openCapAsk(t) {
   const T = today(), late = diff(T, dueOf(t));
   askShown = T + t.id;
   const rule = t.size === 'M' ? `「中」の掃除は、今週すでに${MID_MAX}回出しています。` : `間隔が${LONG_DAYS}日以上の「大」の掃除は、今週すでに1つ出しています。`;
-  const plan = state.history[T].items.map(i => i.kind === 'clean' || i.kind === 'mercari' ? `「${esc(i.label)}」` : i.kind === 'rest' ? 'おやすみ' : '予定なし').join('と');
+  const plan = state.history[T].items.map(i => i.kind === 'clean' || i.kind === 'mercari' ? `「${esc(i.label)}」` : i.kind === 'garbage' ? 'ゴミ出し準備' : i.kind === 'ship' ? '梱包・発送' : i.kind === 'rest' ? 'おやすみ' : '予定なし').join('と');
   openSheet(`<h3>週の上限を超えますが、今日出しますか？</h3>
     <div class="askname"><span class="badge ${t.size}">${SIZE[t.size]}</span>${esc(t.name)}</div>
     <div class="sub" style="margin-bottom:12px">${rule}ただ、この掃除は${late > 0 ? `目安を${late}日過ぎていて` : '目安が来ていて'}、来週に回すと${diff(nextChance(t, T), dueOf(t))}日遅れになります。</div>
@@ -798,14 +873,14 @@ const SCHED = { burn: '月・木', nonburn: '水（隔週）', pet: '水（隔�
 const relDay = d => ({ 0: '今日', 1: '明日', 2: '明後日' }[diff(d, today())] || '');
 function renderGarbage() {
   const T = today(), g = state.garbage, ref = g.wedRef || {};
-  let h = `<h2>ゴミ</h2><div class="note2">出す量になったらスイッチを入れてください。収集日の前夜に「ゴミ出し準備」のタスクになります。収集日の朝に「出した」を押すとスイッチが切れます。押さなければ次の収集日に持ち越します。</div>`;
+  let h = `<h2>ゴミ</h2><div class="note2">出す量になったらスイッチを入れてください。収集日の前夜に「ゴミ出し準備」のタスクになります。収集日の朝に「出した」を押すとスイッチが切れます。押さずに収集日が過ぎた物は、次の収集日の前夜に優先して出します。</div>`;
   h += Object.entries(GARB).map(([k, v]) => {
     const nx = nextCollect(k, T), on = g.checked[k];
     let st = '';
     if (on && nx === T) st = `<button class="chip-btn" data-put="${k}">出した</button>`;
     else if (on && nx === addDays(T, 1)) st = `<span class="gst now">今夜準備</span>`;
     else if (on && nx) st = `<span class="gst">${md(addDays(nx, -1))}の夜に準備</span>`;
-    return `<div class="grow${on ? ' on' : ''}"><div class="gl"><div class="gn">${v}</div><div class="gs">${SCHED[k]} ・ 次は ${nx ? `${relDay(nx) ? `<b>${relDay(nx)}</b> ` : ''}${mdJ(nx)}` : '未定'}</div></div>
+    return `<div class="grow${on ? ' on' : ''}"><div class="gl"><div class="gn">${v}</div><div class="gs">${SCHED[k]} ・ 次は ${nx ? `${relDay(nx) ? `<b>${relDay(nx)}</b> ` : ''}${mdJ(nx)}` : '未定'}</div>${garbMissed(k) ? '<div class="gs" style="color:var(--shu)">前の収集日に出せていません</div>' : ''}</div>
       <div class="gr">${st}${on && nx && nx !== T && state.settings.reminder.enabled ? `<button class="mini" data-remind-garb="${k}" aria-label="${v}の収集日の朝をリマインダーに登録">通知</button>` : ''}<label class="sw" aria-label="${v}を出す"><input type="checkbox" data-garb="${k}" ${on ? 'checked' : ''}><i></i></label></div></div>`;
   }).join('');
 
@@ -942,6 +1017,10 @@ function renderSettings() {
     vNow = `<div class="vnow"><span>${mdJ(v.start)} 〜 ${mdJ(v.end)}（${st}）</span><button class="mini danger" data-vclear>解除</button></div>`;
   }
   return `<h2>設定</h2>
+  <div class="sh">1日の区切り</div>
+  <div class="panel"><div class="row2"><span>次の日に切り替わる時刻</span><select id="dayStart">${Array.from({ length: DAY_START_MAX + 1 }, (_, i) => `<option value="${i}"${i === s.dayStart ? ' selected' : ''}>午前${i}:00</option>`).join('')}</select></div>
+    <div class="note2">この時刻までは、0時を過ぎても前の日のタスクを表示し、記録も前の日に付けます。</div></div>
+
   <div class="sh">小を2つ出す日数</div>
   <div class="panel"><div class="stepper"><span>週に</span><button data-pairs="-1" ${s.smallPairs <= 0 ? 'disabled' : ''} aria-label="減らす">−</button><b>${s.smallPairs}</b><button data-pairs="1" ${s.smallPairs >= 7 ? 'disabled' : ''} aria-label="増やす">＋</button><span>回まで</span></div>
     <div class="note2">「小＋小」の日を週に何回まで作るかです。0回にすると、小も1日1つだけになります。「小＋手放しの準備」の日は数えません。</div>
@@ -989,11 +1068,19 @@ function doRestore(file) {
 }
 
 /* ----- 画面全体 ----- */
+let shownDay = null; // いま画面に出ている「今日」
+/** 開いたまま1日の区切りを過ぎたら、新しい日に切り替える */
+function rollDay() {
+  if (shownDay === today()) return false;
+  if (selDay === shownDay) selDay = today();
+  render(); return true;
+}
 const NAV = [['today', '今', '今日'], ['garbage', '芥', 'ゴミ'], ['list', '帖', '一覧'], ['mercari', '手', '手放し帖'], ['settings', '設', '設定']];
 function render() {
   const T = today();
   if (selDay && (weekStart(selDay) < minWeek() || weekStart(selDay) > maxWeek())) selDay = T;
-  const head = `${TEST_TODAY ? '<div class="testdate">試験中：' + mdJ(T) + ' として表示しています</div>' : ''}<header><h1>雅部屋帖</h1><span class="date">${mdJ(T)}</span></header>`;
+  const head = `${TEST_TODAY ? '<div class="testdate">試験中：' + mdJ(T) + ' として表示しています</div>' : ''}<header><h1>雅部屋帖</h1><span class="date">${mdJ(T)}${lateNight() ? `<small> ・ ${dayStart()}:00まで</small>` : ''}</span></header>`;
+  shownDay = T;
   const body = { list: renderList, garbage: renderGarbage, mercari: renderMercari, settings: renderSettings }[view] || renderToday;
   $('#app').innerHTML = head + body();
   $('#nav').innerHTML = NAV.map(([k, ic, lb]) => `<button data-nav="${k}" class="${view === k ? 'on' : ''}${READY.includes(k) ? '' : ' soon'}"><span class="ic">${ic}</span>${lb}</button>`).join('');
@@ -1009,9 +1096,10 @@ const READY = ['today', 'garbage', 'list', 'mercari', 'settings'];
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.closest('#modal-root')) return;
   const ds = b.dataset;
+  if (rollDay()) { toast('日付が変わったので、画面を新しくしました'); return; }
   if (ds.nav) { if (READY.includes(ds.nav)) { view = ds.nav; if (view === 'today') selDay = today(); render(); window.scrollTo(0, 0); } else toast('この画面は次の段階で作ります'); return; }
   // ゴミ
-  if (ds.put) { const ks = ds.put.split(','); ks.forEach(k => state.garbage.checked[k] = false); save(); render(); toast(`${ks.map(k => GARB[k]).join('・')}を出しました`); return; }
+  if (ds.put) { const ks = ds.put.split(','); ks.forEach(k => setGarb(k, false)); save(); render(); toast(`${ks.map(k => GARB[k]).join('・')}を出しました`); return; }
   if (ds.chadd !== undefined) {
     const type = $('#chType').value, from = $('#chFrom').value, to = $('#chTo').value;
     const err = !from ? 'いつもの収集日を入れてください' : !baseCollectTypes(from).includes(type) ? `${mdJ(from)}は${GARB[type]}のいつもの収集日ではありません` : (to && to === from) ? '変更後の日が同じです' : '';
@@ -1066,7 +1154,8 @@ document.addEventListener('change', e => {
   if (el.dataset.rm) { state.settings.reminder[el.dataset.rm] = el.checked; save(); render(); return; }
   if (el.id === 'rmName') { const v = el.value.trim(); if (v) { state.settings.reminder.name = v; save(); render(); toast('名前を保存しました'); } else render(); return; }
   if (el.id === 'rmTime' && el.value) { state.settings.reminder.time = el.value; save(); render(); return; }
-  if (el.dataset.garb) { state.garbage.checked[el.dataset.garb] = el.checked; save(); render(); }
+  if (el.id === 'dayStart') { state.settings.dayStart = +el.value; selDay = null; save(); render(); toast(`1日の区切りを午前${el.value}:00にしました`); return; }
+  if (el.dataset.garb) { setGarb(el.dataset.garb, el.checked); save(); render(); }
   if (el.id === 'wedDate' || el.id === 'wedType') {
     const date = $('#wedDate').value;
     if (date && dow(date) !== 3) { toast('水曜日を選んでください'); render(); return; }
@@ -1075,7 +1164,10 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'mName' && !e.isComposing) mRegister(); });
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.test')) { if (e.target.open) sessionStorage.setItem('testOpen', '1'); else sessionStorage.removeItem('testOpen'); } }, true);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !rollDay()) render(); });
+setInterval(() => { // 入力中や確認の途中では切り替えない
+  if (!document.hidden && !$('#modal-root').innerHTML && !/^(INPUT|SELECT)$/.test(document.activeElement.tagName)) rollDay();
+}, 30000);
 
 render();
 // ホーム画面のアプリとして、電波がなくても開けるようにする（https で公開した時だけ）

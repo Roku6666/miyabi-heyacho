@@ -1,6 +1,6 @@
 // 雅部屋帖：電波がなくても開けるように、アプリ本体を端末に保存しておく
 // アプリを更新したら VERSION を変えてください
-const VERSION = 'v2';
+const VERSION = 'v4';
 const CACHE = 'miyabi-heyacho-' + VERSION;
 const FILES = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
